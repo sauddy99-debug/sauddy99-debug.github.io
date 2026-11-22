@@ -483,6 +483,7 @@
         <p class="field-hint" id="recording-name-hint">Up to 80 characters. Long titles are shortened in the list.</p>
         <div class="field-error" id="recording-name-error" role="alert" hidden></div>
       </div>
+      <button class="btn btn-ghost" id="btn-overwrite-summary" hidden>Overwrite original</button>
       <div id="save-project-field" style="display:none;">
         <label class="field-label" for="save-project">Project</label>
         <select class="text-input" id="save-project"></select>
@@ -522,6 +523,7 @@
 /* ===================== Local folder storage ===================== */
 const STORAGE_DB_NAME = 'TapesLocalStorage';
 const STORAGE_DB_VERSION = 1;
+const TRASH_NAME = 'trash';
 let settingsDbPromise = null;
 let scanPromise = null;
 let folderOperationActive = false;
@@ -595,6 +597,14 @@ function validateRecordingName(value){
   return validateName(value.trim().replace(/\.wav$/i, ''), 80);
 }
 
+function isTrashName(name){ return name.toLowerCase() === TRASH_NAME; }
+
+function validateProjectName(value){
+  const name = validateName(value);
+  if (isTrashName(name)) throw new Error('"trash" is reserved. Choose a different project name.');
+  return name;
+}
+
 function currentProject(){
   return state.projects?.find(p => p.id === state.currentProjectId) || null;
 }
@@ -623,7 +633,7 @@ async function scanFolder(){
   const oldRecordings = previous.flatMap(p => p.recordings);
   const projects = [];
   for await (const [name, handle] of root.entries()){
-    if (handle.kind !== 'directory' || name.startsWith('.')) continue;
+    if (handle.kind !== 'directory' || name.startsWith('.') || isTrashName(name)) continue;
     const old = await findPrevious(previous, handle, name);
     const project = { id:old?.id || uid(), name, handle, recordings:[] };
     for await (const [fileName, fileHandle] of handle.entries()){
@@ -718,9 +728,15 @@ async function getChildEntry(parent, handle, name=handle.name){
   throw new DOMException('The item moved outside this folder or was deleted. Refresh the folder and try again.', 'NotFoundError');
 }
 
-async function getProjectDir(project){
+async function getProjectEntry(project){
   if (!project) throw new Error('The project is no longer available.');
-  return (await getChildEntry(state.tapesDirHandle, project.handle, project.name)).handle;
+  const entry = await getChildEntry(state.tapesDirHandle, project.handle, project.name);
+  if (isTrashName(entry.name)) throw new Error('The project is no longer available.');
+  return entry;
+}
+
+async function getProjectDir(project){
+  return (await getProjectEntry(project)).handle;
 }
 
 async function getRecordingBlob(project, recording){
@@ -762,14 +778,28 @@ async function treeSnapshot(dir, prefix=''){
   return result.sort((a,b) => a[0].localeCompare(b[0]));
 }
 
-async function copyDirectory(source, target){
+async function copyDirectory(source, target, verify=false){
   for await (const [name, handle] of source.entries()){
     await assertNameAvailable(target, name);
     if (handle.kind === 'directory'){
-      await copyDirectory(handle, await target.getDirectoryHandle(name, { create:true }));
+      await copyDirectory(handle, await target.getDirectoryHandle(name, { create:true }), verify);
     } else {
-      await writeBlob(await target.getFileHandle(name, { create:true }), await handle.getFile());
+      const file = await handle.getFile();
+      const copy = await target.getFileHandle(name, { create:true });
+      await writeBlob(copy, file);
+      if (verify) await verifyFileCopy(file, await copy.getFile());
     }
+  }
+}
+
+async function verifyFileCopy(source, copy){
+  const mismatch = () => new Error('The trash copy could not be verified. The original was kept.');
+  if (source.size !== copy.size) throw mismatch();
+  const chunkSize = 1024 * 1024;
+  for (let offset = 0; offset < source.size; offset += chunkSize){
+    const original = new Uint8Array(await source.slice(offset, offset + chunkSize).arrayBuffer());
+    const saved = new Uint8Array(await copy.slice(offset, offset + chunkSize).arrayBuffer());
+    if (original.length !== saved.length || original.some((byte, i) => byte !== saved[i])) throw mismatch();
   }
 }
 
@@ -808,21 +838,82 @@ async function renameEntry(parent, handle, name){
   }
 }
 
-async function removeRecordingFile(project, recording){
-  const dir = await getProjectDir(project);
-  const entry = await getChildEntry(dir, recording.handle, recording.fileName);
-  await dir.removeEntry(entry.name);
+async function trashDirectory(){
+  const root = state.tapesDirHandle;
+  let existing = null;
+  for await (const [name, handle] of root.entries()){
+    if (!isTrashName(name)) continue;
+    if (name === TRASH_NAME){
+      if (handle.kind !== 'directory') throw new Error('A file named "trash" is blocking the trash folder.');
+      return handle;
+    }
+    if (handle.kind === 'directory') existing = handle;
+  }
+  if (existing) return existing;
+  await assertNameAvailable(root, TRASH_NAME);
+  return root.getDirectoryHandle(TRASH_NAME, { create:true });
 }
 
-async function removeProjectFolder(project){
-  if (!project) throw new Error('The project is no longer available.');
-  const entry = await getChildEntry(state.tapesDirHandle, project.handle, project.name);
-  await state.tapesDirHandle.removeEntry(entry.name, { recursive:true });
+async function availableTrashName(trash, original, isFile){
+  const key = name => name.normalize('NFC').toLowerCase();
+  const used = new Set();
+  for await (const name of trash.keys()) used.add(key(name));
+  if (!used.has(key(original))) return original;
+  const ext = isFile ? original.match(/\.wav$/i)?.[0] || '' : '';
+  const base = original.slice(0, original.length - ext.length);
+  for (let i = 2; ; i++){
+    const candidate = `${base} (${i})${ext}`;
+    if (!used.has(key(candidate))) return candidate;
+  }
+}
+
+async function backupRecording(dir, entry, expectedStamp){
+  const file = await entry.handle.getFile();
+  if (fileStamp(file) !== expectedStamp) throw new Error('The original recording changed. It was not replaced or deleted.');
+  const trash = await trashDirectory();
+  const name = await availableTrashName(trash, entry.name, true);
+  await assertNameAvailable(trash, name);
+  const target = await trash.getFileHandle(name, { create:true });
+  await writeBlob(target, file);
+  await verifyFileCopy(file, await target.getFile());
+  const current = await getChildEntry(dir, entry.handle, entry.name);
+  if (current.name !== entry.name || fileStamp(await current.handle.getFile()) !== expectedStamp){
+    throw new Error('The original recording changed while copying to trash. It was not replaced or deleted.');
+  }
+  return current;
+}
+
+async function trashRecording(project, recording, expectedStamp){
+  const dir = await getProjectDir(project);
+  const entry = await getChildEntry(dir, recording.handle, recording.fileName);
+  const backedUp = await backupRecording(dir, entry, expectedStamp);
+  await dir.removeEntry(backedUp.name);
+}
+
+async function trashProject(project){
+  const root = state.tapesDirHandle;
+  const entry = await getProjectEntry(project);
+  const before = await treeSnapshot(entry.handle);
+  const trash = await trashDirectory();
+  const name = await availableTrashName(trash, entry.name, false);
+  await assertNameAvailable(trash, name);
+  const target = await trash.getDirectoryHandle(name, { create:true });
+  await copyDirectory(entry.handle, target, true);
+  const copied = await treeSnapshot(target);
+  const current = await getProjectEntry(project);
+  const after = await treeSnapshot(current.handle);
+  const sizes = entries => JSON.stringify(entries.map(([path, stamp]) => [path, stamp.split(':')[0]]));
+  if (current.name !== entry.name || JSON.stringify(before) !== JSON.stringify(after) || sizes(before) !== sizes(copied)){
+    throw new Error('The project changed while copying to trash. The original was kept.');
+  }
+  await root.removeEntry(current.name, { recursive:true });
 }
 
 async function useTapesFolder(dirHandle){
+  if (isTrashName(dirHandle.name)) throw new Error('Select the main Tapes folder, not its trash folder.');
   if (scanPromise) await scanPromise;
   stopPlayback();
+  state.player.lastPlayedId = null;
   state.tapesDirHandle = dirHandle;
   state.projects = [];
   state.currentProjectId = null;
@@ -1052,6 +1143,7 @@ let state = {
     levelInterval: null
   },
   player: {
+    lastPlayedId: null,
     currentRecordingId: null,
     currentObjectUrl: null,
     stamp: null
@@ -1083,6 +1175,7 @@ document.getElementById('modal-backdrop').addEventListener('click', (e) => {
 });
 
 function confirmDialog({title, desc, confirmLabel, danger, onConfirm}){
+  if (folderOperationActive) return;
   openModal(`
     <div class="modal-title">${escapeHtml(title)}</div>
     ${desc ? `<div class="modal-desc">${escapeHtml(desc)}</div>` : ''}
@@ -1093,6 +1186,7 @@ function confirmDialog({title, desc, confirmLabel, danger, onConfirm}){
   `);
   document.getElementById('modal-cancel').onclick = closeModal;
   document.getElementById('modal-confirm').onclick = () => { closeModal(); onConfirm(); };
+  document.getElementById('modal-cancel').focus();
 }
 
 /* ===================== Folder / Projects view ===================== */
@@ -1221,7 +1315,7 @@ function nameDialog(title, initialName, label, onSave, recordingName=false){
     save.disabled = true;
     error.hidden = true;
     try{
-      const name = recordingName ? validateRecordingName(input.value) : validateName(input.value);
+      const name = recordingName ? validateRecordingName(input.value) : validateProjectName(input.value);
       await folderOperation(() => onSave(name));
       closeModal();
     } catch(err){
@@ -1282,14 +1376,14 @@ function deleteProject(id){
   if (!project) return;
   confirmDialog({
     title:`Delete "${project.name}"?`,
-    desc:'This permanently deletes the project folder and everything inside it.',
+    desc:'The project folder and its contents will be moved to trash.',
     confirmLabel:'Delete', danger:true,
     onConfirm:async () => {
       try{
         await folderOperation(async () => {
           const current = state.projects.find(p => p.id === id);
           stopPlayback();
-          await removeProjectFolder(current);
+          await trashProject(current);
         });
       } catch(err){ alert(`Could not delete the project. ${err.message || err}`); }
     }
@@ -1420,17 +1514,17 @@ async function renderRecordings(){
       const rec = project.recordings.find(r => r.id === id);
       confirmDialog({
         title: `Delete "${rec.name}"?`,
-        desc: 'This recording WAV will be permanently removed from the Tapes folder.',
+        desc: 'This recording will be moved to trash.',
         confirmLabel: 'Delete',
         danger: true,
         onConfirm: async () => {
           try{
             if (state.player.currentRecordingId === id) stopPlayback();
             await folderOperation(async () => {
-              const current = currentProject();
+              const current = state.projects.find(p => p.id === project.id);
               const target = current?.recordings.find(r => r.id === id);
               if (!target) throw new Error('This recording moved or was deleted.');
-              await removeRecordingFile(current, target);
+              await trashRecording(current, target, rec.stamp);
             });
           } catch(err){
             console.error(err);
@@ -1690,9 +1784,12 @@ function audioErrorDetails(err){
 async function resumePlayback(id){
   try{
     await playerEl.play();
-    if (state.player.currentRecordingId === id) setPlayIcon(id, true);
+    if (state.player.currentRecordingId === id){
+      state.player.lastPlayedId = id;
+      setPlayIcon(id, !playerEl.paused);
+    }
   } catch(err){
-    if (state.player.currentRecordingId !== id) return;
+    if (state.player.currentRecordingId !== id || err.name === 'AbortError') return;
     setPlayIcon(id, false);
     console.error('Audio playback failed:', err);
     alert(`Could not play this recording. ${audioErrorDetails(err)}`);
@@ -1728,19 +1825,20 @@ function resetPlayIcon(id){
 
 async function togglePlay(id){
   await refreshFolder();
+  if (state.view === 'view-recorder') return;
   if (state.player.currentRecordingId === id){
     if (playerEl.paused) await resumePlayback(id);
     else { playerEl.pause(); setPlayIcon(id, false); }
     return;
   }
-  if (state.player.currentRecordingId) stopPlayback();
-
-  const project = currentProject();
+  const project = state.projects?.find(p => p.recordings.some(r => r.id === id));
   const rec = project?.recordings.find(r => r.id === id);
   if (!project || !rec) return;
+  if (state.player.currentRecordingId) stopPlayback();
 
   try{
     const file = await getRecordingBlob(project, rec);
+    if (state.view === 'view-recorder') return;
     const url = URL.createObjectURL(file);
     state.player.currentObjectUrl = url;
     playerEl.src = url;
@@ -1795,7 +1893,7 @@ function onWaveformClick(e, rec){
 /* ===================== Recorder ===================== */
 const rec = state.recorder;
 const summaryPlayer = document.getElementById('summary-player');
-const summary = { sourceId:null, session:0, playRequest:0, objectUrl:null, duration:0, loading:false, finished:false, error:'' };
+const summary = { sourceId:null, sourceStamp:null, sourceFileName:null, session:0, playRequest:0, objectUrl:null, duration:0, loading:false, finished:false, error:'' };
 
 function updateSummaryPlayer(){
   if (!summary.sourceId) return;
@@ -1840,6 +1938,8 @@ function closeSummaryPlayer(){
   summary.session++;
   pauseSummaryPlayback();
   summary.sourceId = null;
+  summary.sourceStamp = summary.sourceFileName = null;
+  document.getElementById('btn-overwrite-summary').hidden = true;
   summaryPlayer.removeAttribute('src');
   summaryPlayer.load();
   if (summary.objectUrl) URL.revokeObjectURL(summary.objectUrl);
@@ -1855,6 +1955,8 @@ function closeSummaryPlayer(){
 async function openSummaryPlayer(project, recording){
   const session = ++summary.session;
   summary.sourceId = recording.id;
+  summary.sourceStamp = recording.stamp;
+  summary.sourceFileName = recording.fileName;
   summary.duration = recording.duration || 0;
   summary.loading = true;
   document.getElementById('summary-source').hidden = false;
@@ -1884,7 +1986,7 @@ async function openSummaryPlayer(project, recording){
   }
 }
 
-document.getElementById('btn-summary-play').addEventListener('click', async () => {
+async function toggleSummaryPlayback(){
   if (!summary.sourceId || summary.loading || summary.finished || rec.starting || rec.stopping) return;
   if (!summaryPlayer.paused){ pauseSummaryPlayback(); return; }
   if (!summary.objectUrl) return;
@@ -1896,13 +1998,50 @@ document.getElementById('btn-summary-play').addEventListener('click', async () =
     await summaryPlayer.play();
     if (session !== summary.session) return;
     if (request !== summary.playRequest || rec.starting || (rec.active && !rec.paused) || summary.finished) summaryPlayer.pause();
+    else state.player.lastPlayedId = summary.sourceId;
   } catch(err){
     if (session === summary.session && request === summary.playRequest && err.name !== 'AbortError'){
       summary.error = `Could not play the original. ${audioErrorDetails(err)}`;
     }
   }
   updateSummaryPlayer();
-});
+}
+document.getElementById('btn-summary-play').addEventListener('click', toggleSummaryPlayback);
+
+function isPlaybackSpace(event){
+  if (event.code !== 'Space' && event.key !== ' ') return false;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return false;
+  const target = event.target;
+  return !(target instanceof HTMLElement && (
+    target.isContentEditable || target.matches('textarea, input:not([type]), input:is([type=text], [type=search], [type=email], [type=url], [type=tel], [type=password], [type=number])')
+  ));
+}
+
+let playbackShortcutBusy = false;
+window.addEventListener('keydown', async event => {
+  if (!isPlaybackSpace(event)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.repeat || playbackShortcutBusy || folderOperationActive || merge.busy ||
+      document.getElementById('modal-backdrop').classList.contains('active') ||
+      rec.starting || rec.stopping || (rec.active && !rec.paused) || rec.pendingRawSamples) return;
+  const id = state.player.lastPlayedId;
+  if (!id) return;
+  playbackShortcutBusy = true;
+  try{
+    if (state.view === 'view-recorder'){
+      if (summary.sourceId === id) await toggleSummaryPlayback();
+    } else {
+      await togglePlay(id);
+    }
+  } finally { playbackShortcutBusy = false; }
+}, true);
+window.addEventListener('keyup', event => {
+  if (isPlaybackSpace(event)){
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}, true);
 
 document.getElementById('summary-speed').addEventListener('change', e => {
   const rate = Number(e.target.value);
@@ -1991,10 +2130,27 @@ async function startRecorder(appendTargetId, summarySourceId=null){
   if (source) await openSummaryPlayer(selectedProject, source);
 }
 
+function discardTake(){
+  if (folderOperationActive || rec.stopping) return;
+  const discard = async () => {
+    await cancelRecordingIfActive();
+    resetRecorderUI();
+    await returnToLibrary();
+  };
+  if (summary.sourceId && (rec.active || rec.pendingRawSamples)){
+    confirmDialog({
+      title:'Discard this summary?',
+      desc:'Your unsaved summary will be lost. The original recording will stay unchanged.',
+      confirmLabel:'Discard', danger:true, onConfirm:discard
+    });
+    return;
+  }
+  return discard();
+}
+
 document.getElementById('btn-cancel-recorder').addEventListener('click', async () => {
   if (folderOperationActive) return;
-  await cancelRecordingIfActive();
-  await returnToLibrary();
+  await discardTake();
 });
 
 async function ensureMic(){
@@ -2244,6 +2400,7 @@ function updateSaveProjects(preferredId){
 function showNewRecordingSave(){
   document.getElementById('panel-append').style.display = 'none';
   document.getElementById('panel-save').style.display = 'flex';
+  document.getElementById('btn-overwrite-summary').hidden = !summary.sourceId;
   document.getElementById('save-project-field').style.display = rec.mergeProjectId ? 'none' : 'block';
   updateSaveProjects(rec.projectId);
   const input = document.getElementById('input-recording-name');
@@ -2281,30 +2438,46 @@ document.getElementById('btn-draft-project').addEventListener('click', () => {
 });
 
 /* ---- Save new recording ---- */
-document.getElementById('btn-discard-new').addEventListener('click', async () => {
-  if (folderOperationActive) return;
-  await cancelRecordingIfActive();
-  resetRecorderUI();
-  await returnToLibrary();
+document.getElementById('btn-discard-new').addEventListener('click', discardTake);
+
+const overwriteSummaryButton = document.getElementById('btn-overwrite-summary');
+overwriteSummaryButton.addEventListener('click', () => {
+  if (!summary.sourceId || !rec.pendingRawSamples) return;
+  confirmDialog({
+    title:`Overwrite "${summary.sourceFileName}"?`,
+    desc:'The original will be moved to trash and replaced by your summary in the same project.',
+    confirmLabel:'Overwrite', danger:true, onConfirm:() => saveRecording(true)
+  });
 });
 
-document.getElementById('btn-save-new').addEventListener('click', async () => {
+async function saveRecording(overwrite=false){
   if (!requireTapesFolder()) return;
-  if (!rec.pendingRawSamples) return;
+  if (!rec.pendingRawSamples || folderOperationActive) return;
   const button = document.getElementById('btn-save-new');
-  const projectId = rec.mergeProjectId || document.getElementById('save-project').value;
+  const projectId = overwrite ? rec.projectId : rec.mergeProjectId || document.getElementById('save-project').value;
   button.disabled = true;
+  overwriteSummaryButton.disabled = true;
   const error = document.getElementById('recording-name-error');
   error.hidden = true;
   try{
-    const name = validateRecordingName(document.getElementById('input-recording-name').value);
-    const fileName = name + '.wav';
+    const fileName = overwrite ? summary.sourceFileName
+      : validateRecordingName(document.getElementById('input-recording-name').value) + '.wav';
     await folderOperation(async () => {
       const project = state.projects.find(p => p.id === projectId);
       const dir = await getProjectDir(project);
-      await assertNameAvailable(dir, fileName);
       const blob = encodeWAV(rec.pendingRawSamples, rec.pendingSampleRate);
-      await writeBlob(await dir.getFileHandle(fileName, { create:true }), blob);
+      if (overwrite){
+        const target = project.recordings.find(r => r.id === summary.sourceId);
+        if (!target || target.fileName !== fileName) throw new Error('The original recording was moved, renamed, or deleted.');
+        const entry = await getChildEntry(dir, target.handle, fileName);
+        if (entry.name !== fileName) throw new Error('The original recording was renamed.');
+        const original = await backupRecording(dir, entry, summary.sourceStamp);
+        // Replace only when the write commits; a failed write leaves the original in place.
+        await writeBlob(original.handle, blob);
+      } else {
+        await assertNameAvailable(dir, fileName);
+        await writeBlob(await dir.getFileHandle(fileName, { create:true }), blob);
+      }
       state.currentProjectId = project.id;
     });
     rec.pendingRawSamples = null;
@@ -2312,11 +2485,13 @@ document.getElementById('btn-save-new').addEventListener('click', async () => {
     await returnToLibrary();
   } catch(err){
     console.error(err);
-    error.textContent = `Could not save. ${err.message || err}`;
+    error.textContent = overwrite ? `Could not overwrite. ${err.message || err} Your summary is still available to save separately.`
+      : `Could not save. ${err.message || err}`;
     error.hidden = false;
-    document.getElementById('input-recording-name').setAttribute('aria-invalid', 'true');
-  } finally { button.disabled = false; }
-});
+    if (!overwrite) document.getElementById('input-recording-name').setAttribute('aria-invalid', 'true');
+  } finally { button.disabled = overwriteSummaryButton.disabled = false; }
+}
+document.getElementById('btn-save-new').addEventListener('click', () => saveRecording());
 
 document.getElementById('input-recording-name').addEventListener('input', e => {
   document.getElementById('recording-name-error').hidden = true;

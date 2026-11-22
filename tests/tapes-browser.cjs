@@ -10,9 +10,10 @@ const marker = '/* ===================== Init ===================== */';
 assert.ok(source.includes(marker));
 const html = source.replace(marker, `globalThis.TapesTest = {
   getChildEntry, getProjectDir, getRecordingBlob, renameEntry,
-  removeRecordingFile, removeProjectFolder, loadRecordingMetadata,
+  trashRecording, trashProject, fileStamp, verifyFileCopy, loadRecordingMetadata,
   resumePlayback, encodeWAV, state, playerEl, useTapesFolder, startRecorder,
-  closeSummaryPlayer, summary, rec, validateRecordingName
+  closeSummaryPlayer, summary, rec, validateRecordingName, validateProjectName,
+  showNewRecordingSave, saveRecording, isPlaybackSpace
 };\n${marker}`);
 
 (async () => {
@@ -63,7 +64,7 @@ const html = source.replace(marker, `globalThis.TapesTest = {
         const elsewhere = await root.getDirectoryHandle('Elsewhere', {create: true});
         const foreign = await elsewhere.getFileHandle('voice.wav', {create: true});
         await rejects(() => T.getChildEntry(directory, foreign), 'NotFoundError');
-        await rejects(() => T.removeRecordingFile(project, {...recording, handle: foreign}), 'NotFoundError');
+        await rejects(() => T.trashRecording(project, {...recording, handle: foreign}, 'unused-stamp'), 'NotFoundError');
         check((await directory.getFileHandle('voice.wav')).kind === 'file', 'Wrong file deleted');
         const denied = {getFileHandle: async () => { throw new DOMException('Denied', 'NotAllowedError'); }};
         await rejects(() => T.getChildEntry(denied, file), 'NotAllowedError');
@@ -90,13 +91,34 @@ const html = source.replace(marker, `globalThis.TapesTest = {
         const movedFile = await movedProject.getFileHandle('renamed.wav');
         check((await movedFile.getFile()).size === wav.size, 'Project rename lost file');
         await rejects(() => root.getDirectoryHandle('Project'), 'NotFoundError');
-        await T.removeRecordingFile({handle: movedProject, name: 'Renamed project'}, {handle: movedFile, fileName: 'renamed.wav'});
+        const originalBytes = await (await movedFile.getFile()).arrayBuffer();
+        const stamp = T.fileStamp(await movedFile.getFile());
+        await T.trashRecording({handle: movedProject, name: 'Renamed project'}, {handle: movedFile, fileName: 'renamed.wav'}, stamp);
+        const trash = await root.getDirectoryHandle('trash');
+        const backedUp = await (await trash.getFileHandle('renamed.wav')).getFile();
+        check(backedUp.size === originalBytes.byteLength, 'Trash backup size changed');
+        await T.verifyFileCopy(new Blob([originalBytes]), backedUp);
+        await rejects(() => T.verifyFileCopy(new Blob(['ab']), new Blob(['ac'])), 'Error');
+        const duplicate = await elsewhere.getFileHandle('renamed.wav', {create: true});
+        await write(duplicate, wav);
+        await T.trashRecording({handle: elsewhere, name: 'Elsewhere'}, {handle: duplicate, fileName: 'renamed.wav'}, T.fileStamp(await duplicate.getFile()));
+        check((await (await trash.getFileHandle('renamed (2).wav')).getFile()).size === wav.size, 'Trash collision overwrote a backup');
         await rejects(() => movedProject.getFileHandle('renamed.wav'), 'NotFoundError');
-        await T.removeProjectFolder({handle: movedProject, name: 'Renamed project'});
+        const nested = await movedProject.getDirectoryHandle('nested', {create: true});
+        await write(await nested.getFileHandle('retained.wav', {create: true}), wav);
+        await T.trashProject({handle: movedProject, name: 'Renamed project'});
+        const projectBackup = await trash.getDirectoryHandle('Renamed project');
+        const nestedBackup = await projectBackup.getDirectoryHandle('nested');
+        check((await (await nestedBackup.getFileHandle('retained.wav')).getFile()).size === wav.size, 'Project trash lost nested WAV');
+        for (const name of ['trash', 'TRASH']) {
+          let rejected = false; try { T.validateProjectName(name); } catch { rejected = true; }
+          check(rejected, 'Trash is accepted as a project name');
+        }
         await rejects(() => root.getDirectoryHandle('Renamed project'), 'NotFoundError');
-        results.push('File and project rename/delete preserve content and target the correct entries');
+        results.push('Rename and trash preserve file/nested-project bytes; collisions keep both backups');
 
         const icon = document.createElement('span'); icon.dataset.iconFor = 'play-test'; document.body.append(icon);
+        const realPlay = T.playerEl.play;
         const alerts = []; window.alert = message => alerts.push(message);
         T.state.player.currentRecordingId = 'play-test';
         T.playerEl.play = async () => { throw new DOMException('Blocked', 'NotAllowedError'); };
@@ -104,12 +126,16 @@ const html = source.replace(marker, `globalThis.TapesTest = {
         check(alerts.length === 1 && alerts[0].includes('NotAllowedError'), 'Playback failure not reported');
         check(icon.innerHTML.includes('<path'), 'Playback failure shows playing icon');
         T.playerEl.play = async () => {};
+        Object.defineProperty(T.playerEl, 'paused', {configurable: true, value: false});
         await T.resumePlayback('play-test');
         check(icon.innerHTML.includes('<rect'), 'Successful play does not show pause icon');
+        check(T.state.player.lastPlayedId === 'play-test', 'Last playback not remembered');
+        delete T.playerEl.paused;
         T.playerEl.play = async () => { throw Error('Old request'); };
         T.state.player.currentRecordingId = 'other';
         await T.resumePlayback('play-test');
         check(alerts.length === 1, 'Stale playback failure generated an alert');
+        T.playerEl.play = realPlay;
         results.push('Playback failures reset the icon and show details; stale failures are ignored');
       } finally {
         await storage.removeEntry(rootName, {recursive: true});
@@ -175,6 +201,56 @@ const html = source.replace(marker, `globalThis.TapesTest = {
       })};
     });
     assert.equal(names.valid, 'Example'); assert.ok(names.rejected.every(Boolean));
+    await page.evaluate(async () => {
+      const T = TapesTest;
+      const source = T.state.projects[0].recordings.find(r => r.fileName === 'First.wav');
+      window.originalSummarySource = new Blob([await (await T.getRecordingBlob(T.state.projects[0], source)).arrayBuffer()]);
+      await T.startRecorder(null, source.id);
+      T.rec.pendingRawSamples = new Float32Array(4000).fill(.8);
+      T.rec.pendingSampleRate = 8000;
+      T.rec.pendingDuration = .5;
+      T.showNewRecordingSave();
+    });
+    await page.locator('#btn-overwrite-summary').click();
+    await page.locator('#modal-confirm').click();
+    await page.waitForFunction(() => TapesTest.state.view === 'view-project');
+    await page.evaluate(async () => {
+      const T = TapesTest;
+      const trash = await fixtureFolder.getDirectoryHandle('trash');
+      const backup = await (await trash.getFileHandle('First.wav')).getFile();
+      await T.verifyFileCopy(originalSummarySource, backup);
+      const project = T.state.projects[0];
+      const replaced = await T.getRecordingBlob(project, project.recordings.find(r => r.fileName === 'First.wav'));
+      if (replaced.size !== 8044) throw Error('Summary replacement has wrong length');
+      if (T.state.projects.some(p => p.name.toLowerCase() === 'trash')) throw Error('Trash appears as a project');
+      const source = project.recordings.find(r => r.fileName === 'First.wav');
+      await T.startRecorder(null, source.id);
+      const writer = await source.handle.createWritable();
+      await writer.write(T.encodeWAV(new Float32Array(2000).fill(.4), 8000));
+      await writer.close();
+      T.rec.pendingRawSamples = new Float32Array(1000).fill(.9);
+      T.rec.pendingSampleRate = 8000;
+      T.showNewRecordingSave();
+      await T.saveRecording(true);
+      if (!T.rec.pendingRawSamples || !document.querySelector('#recording-name-error').textContent.includes('changed')) {
+        throw Error('Changed original was not protected');
+      }
+      const current = await source.handle.getFile();
+      if (current.size !== 4044) throw Error('Conflict overwrote current file');
+      T.rec.pendingRawSamples = null;
+    });
+    await page.locator('#btn-cancel-recorder').click();
+    await page.waitForFunction(() => TapesTest.state.view === 'view-project');
+    console.log('PASS: Summary overwrite backs up exact original bytes; changed source blocks overwrite and retains the take');
+    const shortcutId = await page.evaluate(() => TapesTest.state.projects[0].recordings.find(r => r.fileName === 'Combined.wav').id);
+    await page.locator(`[data-play-toggle="${shortcutId}"]`).click();
+    await page.waitForFunction(() => !TapesTest.playerEl.paused);
+    await page.locator('body').press('Space');
+    await page.waitForFunction(() => TapesTest.playerEl.paused);
+    await page.locator('body').press('Space');
+    await page.waitForFunction(() => !TapesTest.playerEl.paused);
+    assert.equal(await page.evaluate(() => TapesTest.isPlaybackSpace({code: 'Space', target: document.querySelector('#input-recording-name')})), false);
+    console.log('PASS: Space toggles the last played recording and ignores text input');
     await page.evaluate(async () => {
       TapesTest.state.tapesDirHandle = null;
       await (await navigator.storage.getDirectory()).removeEntry('merge-fixture', {recursive: true});
