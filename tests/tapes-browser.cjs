@@ -13,7 +13,8 @@ const html = source.replace(marker, `globalThis.TapesTest = {
   trashRecording, trashProject, fileStamp, verifyFileCopy, loadRecordingMetadata,
   resumePlayback, encodeWAV, state, playerEl, useTapesFolder, startRecorder,
   closeSummaryPlayer, summary, rec, validateRecordingName, validateProjectName,
-  showNewRecordingSave, saveRecording, isPlaybackSpace
+  showNewRecordingSave, saveRecording, isPlaybackSpace, closeRecordingSaveDialog,
+  playPeek, stopPeek, peekPlayer, setRecorderPaused
 };\n${marker}`);
 
 (async () => {
@@ -166,7 +167,7 @@ const html = source.replace(marker, `globalThis.TapesTest = {
     await selections.filter({hasText: 'Second'}).click();
     await selections.filter({hasText: 'First'}).click();
     await page.locator('#btn-merge-selected').click();
-    await page.waitForFunction(() => document.querySelector('#recorder-title').textContent === 'Save merged recording');
+    await page.waitForFunction(() => document.querySelector('#recorder-heading').textContent === 'Save merged recording');
     assert.equal(await page.evaluate(() => TapesTest.rec.pendingDuration), 2);
     assert.equal(await page.evaluate(() => Math.round(TapesTest.rec.pendingRawSamples[0] * 10)), 6);
     assert.equal(await page.evaluate(() => Math.round(TapesTest.rec.pendingRawSamples[Math.floor(TapesTest.rec.pendingRawSamples.length * .75)] * 10)), 2);
@@ -183,7 +184,7 @@ const html = source.replace(marker, `globalThis.TapesTest = {
     console.log('PASS: Merge preserves selection order, saves a separate WAV, and keeps both originals');
     const first = await page.evaluate(() => TapesTest.state.projects[0].recordings.find(r => r.fileName === 'First.wav').id);
     await page.evaluate(id => TapesTest.startRecorder(null, id), first);
-    assert.equal(await page.locator('#recorder-title').textContent(), 'Summarise recording');
+    assert.equal(await page.locator('#recorder-heading').textContent(), 'Summarise recording');
     assert.equal(await page.locator('#summary-source').isVisible(), true);
     assert.equal(await page.evaluate(() => TapesTest.summary.sourceId), first);
     for (const width of [390, 1440]) {
@@ -231,13 +232,14 @@ const html = source.replace(marker, `globalThis.TapesTest = {
       T.rec.pendingRawSamples = new Float32Array(1000).fill(.9);
       T.rec.pendingSampleRate = 8000;
       T.showNewRecordingSave();
-      await T.saveRecording(true);
+      await T.saveRecording({fileName: T.summary.sourceFileName, overwrite: true});
       if (!T.rec.pendingRawSamples || !document.querySelector('#recording-name-error').textContent.includes('changed')) {
         throw Error('Changed original was not protected');
       }
       const current = await source.handle.getFile();
       if (current.size !== 4044) throw Error('Conflict overwrote current file');
       T.rec.pendingRawSamples = null;
+      T.closeRecordingSaveDialog();
     });
     await page.locator('#btn-cancel-recorder').click();
     await page.waitForFunction(() => TapesTest.state.view === 'view-project');
@@ -251,6 +253,59 @@ const html = source.replace(marker, `globalThis.TapesTest = {
     await page.waitForFunction(() => !TapesTest.playerEl.paused);
     assert.equal(await page.evaluate(() => TapesTest.isPlaybackSpace({code: 'Space', target: document.querySelector('#input-recording-name')})), false);
     console.log('PASS: Space toggles the last played recording and ignores text input');
+    await page.evaluate(async () => {
+      const T = TapesTest, project = T.state.projects[0];
+      window.mergeOriginals = {};
+      for (const name of ['Combined.wav', 'Second.wav']) {
+        const recording = project.recordings.find(r => r.fileName === name);
+        mergeOriginals[name] = new Blob([await (await T.getRecordingBlob(project, recording)).arrayBuffer()]);
+      }
+    });
+    await page.locator('#btn-merge-recordings').click();
+    await page.locator('[data-merge-select]').filter({hasText: 'Combined'}).click();
+    await page.locator('[data-merge-select]').filter({hasText: 'Second'}).click();
+    await page.locator('#btn-merge-selected').click();
+    await page.waitForFunction(() => document.querySelector('#recording-save-dialog').open);
+    await page.locator('#input-recording-name').fill('Merged and archived');
+    await page.locator('#btn-save-merge-and-trash').click();
+    assert.equal(await page.locator('#modal-backdrop').evaluate(el => el.open && el.classList.contains('centered')), true);
+    await page.locator('#modal-confirm').click();
+    await page.waitForFunction(() => TapesTest.state.view === 'view-project');
+    await page.evaluate(async () => {
+      const T = TapesTest, project = T.state.projects[0];
+      const names = project.recordings.map(r => r.fileName).sort();
+      if (names.join('|') !== 'First.wav|Merged and archived.wav') throw Error('Merge originals were not archived');
+      const merged = await T.getRecordingBlob(project, project.recordings.find(r => r.fileName === 'Merged and archived.wav'));
+      if (merged.size <= 44) throw Error('Merged WAV is empty');
+      const trash = await fixtureFolder.getDirectoryHandle('trash');
+      for (const [name, bytes] of Object.entries(mergeOriginals)) {
+        await T.verifyFileCopy(bytes, await (await trash.getFileHandle(name)).getFile());
+      }
+    });
+    console.log('PASS: Save-and-trash commits merged audio and preserves exact source bytes in trash');
+    await page.evaluate(() => TapesTest.startRecorder(null));
+    assert.equal(await page.locator('#recorder-project-name').textContent(), 'Merge project');
+    await page.evaluate(async () => {
+      const T = TapesTest, rec = T.rec;
+      rec.active = true; rec.paused = true; rec.actualSampleRate = 8000;
+      rec.chunks = [new Float32Array(40000).fill(.2), new Float32Array(40000).fill(.6)];
+      rec.totalSamples = 80000;
+      T.playPeek(5);
+      const blob = await (await fetch(T.peekPlayer.src)).blob();
+      if (blob.size !== 80044) throw Error('Peek does not contain the last five seconds');
+      const bytes = new DataView(await blob.arrayBuffer());
+      if (Math.abs(bytes.getInt16(44, true) / 32767 - .6) > .01) throw Error('Peek took the wrong samples');
+      T.setRecorderPaused(false);
+      if (!rec.paused) throw Error('Recorder resumed during peek');
+      if (rec.totalSamples !== 80000 || rec.chunks.length !== 2) throw Error('Peek changed captured audio');
+      T.stopPeek();
+      T.setRecorderPaused(false);
+      if (rec.paused) throw Error('Recorder cannot resume after peek');
+      rec.active = false; rec.chunks = []; rec.totalSamples = 0;
+    });
+    await page.locator('#btn-cancel-recorder').click();
+    await page.waitForFunction(() => TapesTest.state.view === 'view-project');
+    console.log('PASS: Peek previews the last five seconds without changing captured audio and guards resume');
     await page.evaluate(async () => {
       TapesTest.state.tapesDirHandle = null;
       await (await navigator.storage.getDirectory()).removeEntry('merge-fixture', {recursive: true});
