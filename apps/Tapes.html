@@ -195,6 +195,7 @@
   .merge-save-mode .recorder-stage{ display:none; }
   .speed-control{ position:relative; }
   .speed-control.is-adjusted{ color:var(--play); border-color:var(--play); }
+  .speed-control.is-locked{ opacity:0.4; cursor:not-allowed; }
   .speed-select{
     position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer;
     color-scheme:dark; font-size:13px;
@@ -256,6 +257,7 @@
   .level-bars .lb{ width:4px; border-radius:2px; background:var(--rec); opacity:0.85; height:4px; }
 
   .transport{ display:flex; align-items:center; gap:22px; }
+  #transport-active{ gap:16px; }
   .transport-btn{
     display:flex; align-items:center; justify-content:center;
     border:none; cursor:pointer; color:#fff;
@@ -268,10 +270,9 @@
   .btn-resume{ background:var(--rec); }
   .btn-stop{ background:var(--text); color:var(--bg); }
   .btn-stop svg{ width:22px; height:22px; }
-  .transport-btn:disabled, .peek-controls button:disabled{ opacity:0.45; cursor:not-allowed; }
-  .peek-controls{ display:flex; gap:8px; }
-  .peek-controls[hidden]{ display:none; }
-  .peek-controls .btn{ padding:10px 14px; white-space:nowrap; }
+  .btn-peek{ background:var(--surface-2); border:1px solid var(--border); color:var(--text); }
+  .btn-peek.is-previewing{ color:var(--play); border-color:var(--play); }
+  .transport-btn:disabled{ opacity:0.45; cursor:not-allowed; }
 
   .recorder-hint{ font-size:13px; color:var(--text-faint); text-align:center; max-width:260px; }
   .summary-source{
@@ -371,6 +372,58 @@
   #recording-save-dialog .btn{ padding:11px 12px; }
   body:has(#recording-save-dialog[open]){ overflow:hidden; }
 
+  #btn-achievements{ color:var(--play); }
+  #btn-achievements[hidden]{ display:none; }
+  #achievements-dialog, #unlock-dialog{
+    width:min(460px, calc(100% - 24px)); max-height:calc(100dvh - 24px);
+    padding:0; border:1px solid var(--border); border-radius:var(--radius-sm);
+    background:var(--surface); color:var(--text); overflow:auto;
+  }
+  #achievements-dialog::backdrop, #unlock-dialog::backdrop{ background:rgba(0,0,0,0.55); }
+  body:has(#achievements-dialog[open], #unlock-dialog[open]){ overflow:hidden; }
+  .achievement-header{
+    position:sticky; top:0; z-index:1; display:flex; align-items:center; justify-content:space-between;
+    gap:12px; padding:14px 16px; background:var(--surface); border-bottom:1px solid var(--border);
+  }
+  .achievement-header h2{ margin:0; }
+  .achievement-progress{ margin:4px 0 0; font-size:12px; color:var(--text-muted); }
+  .achievement-progress:empty{ display:none; }
+  .achievement-list{ padding:0 16px; margin:0; list-style:none; }
+  .achievement-row{
+    display:grid; grid-template-columns:34px minmax(0,1fr) 16px; align-items:start;
+    gap:10px; padding:12px 0; border-bottom:1px solid var(--border);
+  }
+  .achievement-row:last-child{ border-bottom:0; }
+  .achievement-icon{ border:1px solid var(--border); background:var(--surface-2); border-radius:var(--radius-sm);
+    width:34px; height:34px; display:grid; place-items:center; }
+  .achievement-icon svg, .achievement-state svg{ width:16px; height:16px; }
+  .achievement-row h3{ margin:0; font:600 14px 'Inter', sans-serif; }
+  .achievement-row p{ margin:4px 0 0; font-size:12px; line-height:1.45; color:var(--text-muted); }
+  .achievement-icon, .achievement-state{ color:var(--play); }
+  .achievement-state{ margin-top:3px; }
+  .achievement-row.is-locked h3, .achievement-row.is-locked .achievement-icon,
+  .achievement-row.is-locked .achievement-state{ color:var(--text-muted); }
+  .library-totals{
+    display:grid; grid-template-columns:1fr 1fr minmax(0,1.25fr); gap:12px;
+    margin:0; padding:14px 16px; border-bottom:1px solid var(--border);
+  }
+  .library-totals div{ min-width:0; }
+  .library-totals dt{ font-size:12px; color:var(--text-muted); }
+  .library-totals dd{ margin:5px 0 0; font-size:16px; font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .achievement-status{ padding:0 16px 10px; }
+  .trash-retention{ margin:0 16px; padding:14px 0 16px; border-top:1px solid var(--border); }
+  .trash-retention label{ display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; }
+  .trash-retention input{ margin:0; width:16px; height:16px; accent-color:var(--play); }
+  .trash-retention p{ margin:6px 0 0; overflow-wrap:anywhere; }
+  .trash-retention p:empty{ display:none; }
+  .unlock-header{ padding:18px 16px 8px; }
+  .unlock-header h2{ margin:0; }
+  .unlock-header p{ margin:6px 0 0; color:var(--text-muted); font-size:13px; }
+  .unlock-footer{ display:flex; padding:8px 16px 16px; }
+  @media(max-width:380px){
+    #view-projects .topbar:has(#btn-achievements:not([hidden])){ padding-inline:12px; gap:8px; }
+    #view-projects .topbar:has(#btn-achievements:not([hidden])) .folder-btn{ padding-inline:7px; }
+  }
   ::-webkit-scrollbar{ display:none; }
 </style>
 </head>
@@ -386,9 +439,7 @@
   <div class="view active" id="view-projects">
     <div class="topbar">
       <h1>Tapes</h1>
-      <button class="icon-btn" id="btn-refresh" aria-label="Refresh folder" title="Refresh folder" disabled>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.6-2L20 8M4 16l2.3 3A7 7 0 0 0 17.9 17"/></svg>
-      </button>
+      <button class="icon-btn" id="btn-achievements" aria-label="Achievements" title="Achievements" aria-haspopup="dialog" hidden></button>
       <button class="folder-btn" id="btn-import-tapes">Import Tapes</button>
       <button class="icon-btn" id="btn-new-project" aria-label="New project">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -485,17 +536,14 @@
         </button>
       </div>
       <div class="transport" id="transport-active" style="display:none;">
-        <button class="transport-btn btn-round btn-pause" id="btn-pause-resume" aria-label="Pause">
+        <button class="transport-btn btn-round btn-peek" id="btn-peek" aria-label="Peek" title="Peek" disabled></button>
+        <button class="transport-btn btn-primary-round btn-pause" id="btn-pause-resume" aria-label="Pause">
           <svg id="icon-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
           <svg id="icon-resume" viewBox="0 0 24 24" fill="currentColor" style="display:none;"><path d="M8 5v14l11-7z"/></svg>
         </button>
-        <button class="transport-btn btn-primary-round btn-stop" id="btn-stop-record" aria-label="Stop">
+        <button class="transport-btn btn-round btn-stop" id="btn-stop-record" aria-label="Stop">
           <svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
         </button>
-      </div>
-      <div class="peek-controls" id="peek-controls" hidden>
-        <button class="btn btn-ghost" data-peek="5">Peek 5s</button>
-        <button class="btn btn-ghost" data-peek="10">Peek 10s</button>
       </div>
       <div class="recorder-hint" id="recorder-hint">Tap the button to start recording. Keep the app open while recording.</div>
       <label class="mic-option" title="Keep the microphone connection muted between takes until this page closes or you release it.">
@@ -542,6 +590,37 @@
 </div>
 
 <dialog id="recording-save-dialog" aria-labelledby="save-panel-title"></dialog>
+<dialog id="achievements-dialog" aria-labelledby="achievements-title">
+  <div class="achievement-header">
+    <div>
+      <h2 class="modal-title" id="achievements-title">Achievements</h2>
+      <p class="achievement-progress" id="achievements-count" aria-live="polite"></p>
+    </div>
+    <button class="icon-btn" id="btn-close-achievements" aria-label="Close achievements" title="Close achievements" autofocus></button>
+  </div>
+  <dl class="library-totals" aria-label="Library totals">
+    <div><dt>Projects</dt><dd id="library-projects">0</dd></div>
+    <div><dt>Recordings</dt><dd id="library-recordings">0</dd></div>
+    <div><dt>Recorded time</dt><dd id="library-duration">0:00</dd></div>
+  </dl>
+  <p class="achievement-progress achievement-status" id="achievements-status" role="status"></p>
+  <ul class="achievement-list" id="achievement-list" aria-label="Tapes features"></ul>
+  <div class="trash-retention">
+    <label><input id="trash-limit" type="checkbox" aria-describedby="trash-limit-note"> Keep trash under 1 GB</label>
+    <p class="achievement-progress" id="trash-limit-note">Permanently removes the oldest items Tapes moved to trash. Untracked items are never automatically deleted.</p>
+    <p class="field-error" id="trash-limit-error" role="alert"></p>
+  </div>
+</dialog>
+<dialog id="unlock-dialog" aria-labelledby="unlock-title" aria-describedby="unlock-caption">
+  <div class="unlock-header">
+    <h2 class="modal-title" id="unlock-title">Congratulations!</h2>
+    <p id="unlock-caption"></p>
+  </div>
+  <ul class="achievement-list" id="unlock-list"></ul>
+  <div class="unlock-footer">
+    <button class="btn btn-solid" id="btn-dismiss-unlock" autofocus>Continue</button>
+  </div>
+</dialog>
 <!-- Shared confirm modal -->
 <dialog class="modal-backdrop" id="modal-backdrop" aria-labelledby="modal-title">
   <div class="modal-sheet" id="modal-sheet"></div>
@@ -559,9 +638,14 @@
 const STORAGE_DB_NAME = 'TapesLocalStorage';
 const STORAGE_DB_VERSION = 1;
 const TRASH_NAME = 'trash';
+const TRASH_LIMIT_BYTES = 1_000_000_000;
+const TRASH_RETENTION_PREFIX = 'trashRetention:';
+const ACHIEVEMENT_STORAGE_PREFIX = 'achievementUnlocks:';
 let settingsDbPromise = null;
 let scanPromise = null;
 let folderOperationActive = false;
+let folderSelectionRequest = 0;
+let trashRetention = null;
 
 function openSettingsDB(){
   if (settingsDbPromise) return settingsDbPromise;
@@ -661,7 +745,7 @@ async function findPrevious(entries, handle, name){
 function fileStamp(file){ return `${file.size}:${file.lastModified}`; }
 
 // Disk entries are the source of truth. IDs and audio metadata live only in memory.
-async function scanFolder(){
+async function scanFolder(saveCheck){
   const root = state.tapesDirHandle;
   if (!root) return;
   const previous = state.projects || [];
@@ -705,6 +789,13 @@ async function scanFolder(){
   state.folderSignature = signature;
   state.folderError = '';
   updateFolderUI();
+  const progress = folderAchievements;
+  if (progress?.saveCheck && progress.saveCheck.signature !== signature) finishSaveAchievementCheck(progress);
+  if (saveCheck && saveCheck.progress === progress){
+    saveCheck.signature = signature;
+    progress.saveCheck = saveCheck;
+  }
+  updateAchievements();
   if (!changed) return;
   if (state.view === 'view-recorder'){
     updateSaveProjects();
@@ -719,10 +810,10 @@ async function scanFolder(){
   if (state.view === 'view-project') renderRecordings();
 }
 
-async function refreshFolder(reportError=false, duringOperation=false){
+async function refreshFolder(reportError=false, duringOperation=false, saveCheck=null){
   if (!state.tapesDirHandle || (folderOperationActive && !duringOperation)) return;
   if (scanPromise) return scanPromise;
-  scanPromise = scanFolder().catch(err => {
+  scanPromise = scanFolder(saveCheck).catch(err => {
     console.warn('Folder refresh failed:', err);
     state.folderError = 'Folder unavailable. Reopen it to reconnect.';
     updateFolderUI();
@@ -731,16 +822,22 @@ async function refreshFolder(reportError=false, duringOperation=false){
   return scanPromise;
 }
 
-async function folderOperation(action){
+async function folderOperation(action, {recordingSave=false}={}){
   if (folderOperationActive) throw new Error('Another folder operation is still running.');
   folderOperationActive = true;
+  let saveCheck = null;
   try{
     if (scanPromise) await scanPromise;
     await refreshFolder(true, true);
-    return await action();
+    const progress = recordingSave ? folderAchievements : null;
+    // Settle pre-existing unlocks silently before measuring the effect of this save.
+    while (progress?.unlockDurationPending && progress.durationCheck) await progress.durationCheck;
+    const result = await action();
+    if (progress) saveCheck = { progress, earned:[], finished:false, returnedToLibrary:false };
+    return saveCheck || result;
   } finally {
     folderOperationActive = false;
-    await refreshFolder();
+    await refreshFolder(false, false, saveCheck);
   }
 }
 
@@ -873,7 +970,7 @@ async function renameEntry(parent, handle, name){
   }
 }
 
-async function trashDirectory(){
+async function trashDirectory(create=true){
   const root = state.tapesDirHandle;
   let existing = null;
   for await (const [name, handle] of root.entries()){
@@ -885,6 +982,7 @@ async function trashDirectory(){
     if (handle.kind === 'directory') existing = handle;
   }
   if (existing) return existing;
+  if (!create) return null;
   await assertNameAvailable(root, TRASH_NAME);
   return root.getDirectoryHandle(TRASH_NAME, { create:true });
 }
@@ -902,19 +1000,164 @@ async function availableTrashName(trash, original, isFile){
   }
 }
 
+async function loadTrashRetention(handle){
+  const policy = { handle, key:TRASH_RETENTION_PREFIX + uid(), enabled:false, order:[], busy:false, error:'' };
+  try{
+    const db = await openSettingsDB();
+    const range = IDBKeyRange.bound(TRASH_RETENTION_PREFIX, TRASH_RETENTION_PREFIX + '\uFFFF');
+    const records = await reqToPromise(db.transaction('settings', 'readonly').objectStore('settings').getAll(range));
+    for (const record of records){
+      if (await sameEntry(record.handle, handle)){
+        Object.assign(policy, { key:record.key, enabled:record.enabled === true, order:record.order || [] });
+        break;
+      }
+    }
+  } catch(err){
+    console.warn('Could not load trash settings:', err);
+    policy.error = 'Could not load the trash setting in this browser.';
+  }
+  return policy;
+}
+
+async function persistTrashRetention(policy, enabled, order){
+  const db = await openSettingsDB();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('settings', 'readwrite');
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error);
+    tx.objectStore('settings').put({ key:policy.key, handle:policy.handle, enabled, order });
+  });
+  policy.enabled = enabled;
+  policy.order = order;
+}
+
+async function withTrashRetention(action){
+  const policy = trashRetention;
+  if (!policy) throw new Error('No Tapes folder is selected.');
+  const run = async () => {
+    const latest = await loadTrashRetention(policy.handle);
+    if (latest.error){
+      if (policy.enabled) throw new Error('Could not verify the saved trash limit. No items were permanently deleted.');
+    } else {
+      Object.assign(policy, { key:latest.key, enabled:latest.enabled, order:latest.order });
+    }
+    return action(policy);
+  };
+  return navigator.locks ? navigator.locks.request('tapes-trash-retention', run) : run();
+}
+
+function snapshotBytes(tree){
+  return tree.reduce((bytes, [,stamp]) => bytes + (stamp === 'directory' ? 0 : Number(stamp.split(':')[0])), 0);
+}
+
+async function inspectTrashEntry(name, handle){
+  if (handle.kind === 'file'){
+    const file = await handle.getFile();
+    return { name, handle, bytes:file.size, stamp:fileStamp(file) };
+  }
+  const tree = await treeSnapshot(handle);
+  return { name, handle, bytes:snapshotBytes(tree), stamp:JSON.stringify(tree) };
+}
+
+async function planTrashTrim(trash, policy, incomingBytes=0, protectedName=''){
+  const entries = new Map();
+  let bytes = incomingBytes;
+  for await (const [name, handle] of trash.entries()){
+    const entry = await inspectTrashEntry(name, handle);
+    entries.set(name, entry);
+    bytes += entry.bytes;
+  }
+  const remove = [];
+  // Journal order is when Tapes copied the items to trash, independent of the file timestamp.
+  for (const tracked of policy.order){
+    if (bytes < TRASH_LIMIT_BYTES) break;
+    const current = entries.get(tracked.name);
+    if (current && current.name !== protectedName && current.bytes > 0 &&
+        current.stamp === tracked.stamp && await sameEntry(current.handle, tracked.handle)){
+      remove.push(current);
+      bytes -= current.bytes;
+      entries.delete(tracked.name);
+    }
+  }
+  if (bytes >= TRASH_LIMIT_BYTES){
+    throw new Error('Untracked or changed items are using too much space in trash. Clear some space in Finder or File Explorer.');
+  }
+  return remove;
+}
+
+async function verifyTrashEntry(trash, expected){
+  const entry = await getChildEntry(trash, expected.handle, expected.name);
+  if (entry.name !== expected.name || (await inspectTrashEntry(entry.name, entry.handle)).stamp !== expected.stamp){
+    throw new Error('An item in trash changed. Try again after checking the trash folder.');
+  }
+}
+
+async function removeCheckedTrashEntry(trash, entry){
+  await verifyTrashEntry(trash, entry);
+  await trash.removeEntry(entry.name, { recursive:entry.handle.kind === 'directory' });
+}
+
+async function trimTrash(trash, policy, protectedName=''){
+  const remove = await planTrashTrim(trash, policy, 0, protectedName);
+  for (const entry of remove) await verifyTrashEntry(trash, entry);
+  for (const entry of remove) await removeCheckedTrashEntry(trash, entry);
+  return new Set(remove.map(entry => entry.name));
+}
+
+function backUpToTrash(original, kind, bytes, copy, validate){
+  return withTrashRetention(policy => copyToTrash(policy, original, kind, bytes, copy, validate));
+}
+
+async function copyToTrash(policy, original, kind, bytes, copy, validate){
+  if (policy?.enabled && bytes >= TRASH_LIMIT_BYTES){
+    throw new Error('This item is too large for the 1 GB trash limit. The original was kept.');
+  }
+  const trash = await trashDirectory();
+  if (policy?.enabled) await planTrashTrim(trash, policy, bytes);
+  const name = await availableTrashName(trash, original, kind === 'file');
+  await assertNameAvailable(trash, name);
+  const target = kind === 'file' ? await trash.getFileHandle(name, { create:true })
+    : await trash.getDirectoryHandle(name, { create:true });
+  let snapshot;
+  try{
+    await copy(target);
+    snapshot = await inspectTrashEntry(name, target);
+    await validate();
+    if (policy){
+      const removed = policy.enabled ? await trimTrash(trash, policy, name) : new Set();
+      const order = policy.order.filter(entry => entry.name !== name && !removed.has(entry.name));
+      order.push(snapshot);
+      try{
+        await persistTrashRetention(policy, policy.enabled, order);
+      } catch(err){
+        if (policy.enabled) throw err;
+        console.warn('Could not track the new trash item:', err);
+      }
+    }
+    await validate();
+  } catch(err){
+    // Roll back only a verified copy that still matches this operation's destination.
+    if (policy?.enabled && snapshot){
+      try{ await removeCheckedTrashEntry(trash, snapshot); }
+      catch(cleanupError){ console.warn('Could not remove the unused trash copy:', cleanupError); }
+    }
+    throw err;
+  }
+}
+
 async function backupRecording(dir, entry, expectedStamp){
   const file = await entry.handle.getFile();
   if (fileStamp(file) !== expectedStamp) throw new Error('The original recording changed. It was not replaced or deleted.');
-  const trash = await trashDirectory();
-  const name = await availableTrashName(trash, entry.name, true);
-  await assertNameAvailable(trash, name);
-  const target = await trash.getFileHandle(name, { create:true });
-  await writeBlob(target, file);
-  await verifyFileCopy(file, await target.getFile());
-  const current = await getChildEntry(dir, entry.handle, entry.name);
-  if (current.name !== entry.name || fileStamp(await current.handle.getFile()) !== expectedStamp){
-    throw new Error('The original recording changed while copying to trash. It was not replaced or deleted.');
-  }
+  let current;
+  await backUpToTrash(entry.name, 'file', file.size, async target => {
+    await writeBlob(target, file);
+    await verifyFileCopy(file, await target.getFile());
+  }, async () => {
+    current = await getChildEntry(dir, entry.handle, entry.name);
+    if (current.name !== entry.name || fileStamp(await current.handle.getFile()) !== expectedStamp){
+      throw new Error('The original recording changed while copying to trash. It was not replaced or deleted.');
+    }
+  });
   return current;
 }
 
@@ -929,30 +1172,43 @@ async function trashProject(project){
   const root = state.tapesDirHandle;
   const entry = await getProjectEntry(project);
   const before = await treeSnapshot(entry.handle);
-  const trash = await trashDirectory();
-  const name = await availableTrashName(trash, entry.name, false);
-  await assertNameAvailable(trash, name);
-  const target = await trash.getDirectoryHandle(name, { create:true });
-  await copyDirectory(entry.handle, target, true);
-  const copied = await treeSnapshot(target);
-  const current = await getProjectEntry(project);
-  const after = await treeSnapshot(current.handle);
+  const signature = JSON.stringify(before);
   const sizes = entries => JSON.stringify(entries.map(([path, stamp]) => [path, stamp.split(':')[0]]));
-  if (current.name !== entry.name || JSON.stringify(before) !== JSON.stringify(after) || sizes(before) !== sizes(copied)){
-    throw new Error('The project changed while copying to trash. The original was kept.');
-  }
+  let current;
+  await backUpToTrash(entry.name, 'directory', snapshotBytes(before), async target => {
+    await copyDirectory(entry.handle, target, true);
+    if (sizes(before) !== sizes(await treeSnapshot(target))){
+      throw new Error('The trash copy could not be verified. The original was kept.');
+    }
+  }, async () => {
+    current = await getProjectEntry(project);
+    if (current.name !== entry.name || signature !== JSON.stringify(await treeSnapshot(current.handle))){
+      throw new Error('The project changed while copying to trash. The original was kept.');
+    }
+  });
   await root.removeEntry(current.name, { recursive:true });
 }
 
 async function useTapesFolder(dirHandle){
   if (isTrashName(dirHandle.name)) throw new Error('Select the main Tapes folder, not its trash folder.');
+  const request = ++folderSelectionRequest;
+  const [achievements, retention] = await Promise.all([
+    loadFolderAchievements(dirHandle), loadTrashRetention(dirHandle)
+  ]);
   if (scanPromise) await scanPromise;
+  if (request !== folderSelectionRequest){
+    achievements.abort.abort();
+    return;
+  }
   stopPlayback();
   state.player.lastPlayedId = null;
   state.tapesDirHandle = dirHandle;
   state.projects = [];
   state.currentProjectId = null;
   state.folderSignature = null;
+  folderAchievements?.abort.abort();
+  folderAchievements = achievements;
+  trashRetention = retention;
   showView('view-projects');
   await refreshFolder(true);
   renderProjects();
@@ -1135,6 +1391,14 @@ OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE. */
 const TOOL_ICONS = {
+  award:'<circle cx="12" cy="8" r="5"/><path d="m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47L12 18.5l-4.182 3.386a.5.5 0 0 1-.81-.47l1.514-8.526"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  record:'<circle cx="12" cy="12" r="8" fill="currentColor" stroke="none"/>',
+  play:'<path d="m9 5 11 7-11 7z"/>',
+  headphones:'<path d="M3 14v-3a9 9 0 0 1 18 0v3M3 14a2 2 0 0 1 2-2h1a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm13 0a2 2 0 0 1 2-2h1a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2z"/>',
+  lock:'<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  check:'<path d="m20 6-11 11-5-5"/>',
+  close:'<path d="m18 6-12 12M6 6l12 12"/>',
   gauge:'<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   circlePlus:'<circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/>',
   summarise:'<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M7 10h6M7 15h4"/><path d="M17 1.5c.5 2.1 1.4 3 3.5 3.5-2.1.5-3 1.4-3.5 3.5-.5-2.1-1.4-3-3.5-3.5 2.1-.5 3-1.4 3.5-3.5ZM21.5 8c.3 1.5 1 2.2 2.5 2.5-1.5.3-2.2 1-2.5 2.5-.3-1.5-1-2.2-2.5-2.5 1.5-.3 2.2-1 2.5-2.5Z" fill="currentColor" stroke="none"/>',
@@ -1187,12 +1451,321 @@ let state = {
 };
 const merge = { active:false, busy:false, projectId:null, selectedIds:[], attempt:0, progress:'', error:'' };
 
+/* ===================== Achievements ===================== */
+const BASIC_FEATURES = [
+  { id:'create', title:'Create project', icon:'plus', use:'Group related recordings in a project.' },
+  { id:'record', title:'Record', icon:'record', use:'Start, pause, and save a new take.' },
+  { id:'listen', title:'Listen', icon:'play', use:'Play, pause, or seek through a recording.' },
+  { id:'rename', title:'Rename', icon:'pencil', use:'Rename a project or recording.' },
+  { id:'delete', title:'Delete', icon:'trash', use:'Move a recording or project to trash.' }
+];
+const UNLOCKABLE_FEATURES = [
+  { id:'append', title:'Append', icon:'circlePlus', projects:1, recordings:1,
+    use:'Add a new take to the end of an existing recording.' },
+  { id:'speed', title:'Speed Control', icon:'gauge', projects:2, recordings:6,
+    use:'Listen to a recording faster or slower without changing the file.' },
+  { id:'summarise', title:'Summarise', icon:'summarise', projects:3, recordings:10, minutes:15,
+    use:'Listen to an original and record your own summary.' },
+  { id:'merge', title:'Merge', icon:'merge', projects:4, perProject:3, minutes:25,
+    use:'Join selected recordings in the order you choose.' },
+  { id:'peek', title:'Peek', icon:'headphones', projects:5, perProject:4, minutes:40,
+    use:'Replay the end of a paused take. Each tap during replay goes back another 5 seconds.' }
+];
+const unlockableById = new Map(UNLOCKABLE_FEATURES.map(feature => [feature.id, feature]));
+const achievementsDialog = document.getElementById('achievements-dialog');
+const unlockDialog = document.getElementById('unlock-dialog');
+let folderAchievements = null;
+
+function featureUnlocked(id){ return !!folderAchievements?.unlocked.has(id); }
+
+function unlockCriteria(feature){
+  if (feature.id === 'append') return 'Save your first recording in a project.';
+  const projects = `at least ${feature.projects} projects`;
+  const minutes = feature.minutes ? ` and at least ${feature.minutes} minutes of audio across projects` : '';
+  return feature.perProject
+    ? `Have ${projects} with at least ${feature.perProject} recordings each${minutes}.`
+    : `Have ${projects} and at least ${feature.recordings} recordings total${minutes}.`;
+}
+
+function featureTitle(id, unlockedTitle){
+  return featureUnlocked(id) ? unlockedTitle : unlockCriteria(unlockableById.get(id));
+}
+
+async function loadFolderAchievements(handle){
+  const progress = { handle, key:ACHIEVEMENT_STORAGE_PREFIX + uid(), unlocked:new Set(), durations:new Map(),
+    durationCheck:null, unlockDurationPending:false, saveCheck:null, celebrations:new Set(),
+    abort:new AbortController(), storageError:false };
+  try{
+    const db = await openSettingsDB();
+    const range = IDBKeyRange.bound(ACHIEVEMENT_STORAGE_PREFIX, ACHIEVEMENT_STORAGE_PREFIX + '\uFFFF');
+    const records = await reqToPromise(db.transaction('settings', 'readonly').objectStore('settings').getAll(range));
+    for (const record of records){
+      if (await sameEntry(record.handle, handle)){
+        progress.key = record.key;
+        for (const id of record.unlocked || []) if (unlockableById.has(id)) progress.unlocked.add(id);
+      }
+    }
+  } catch(err){
+    console.warn('Could not load achievements:', err);
+    progress.storageError = true;
+  }
+  return progress;
+}
+
+async function saveFolderAchievements(progress){
+  try{
+    const db = await openSettingsDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('settings', 'readwrite');
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+      const store = tx.objectStore('settings');
+      const request = store.get(progress.key);
+      request.onsuccess = () => {
+        const unlocked = [...new Set([...(request.result?.unlocked || []), ...progress.unlocked])];
+        store.put({ key:progress.key, handle:progress.handle, unlocked });
+      };
+    });
+  } catch(err){
+    console.warn('Could not save achievements:', err);
+    progress.storageError = true;
+    if (folderAchievements === progress) renderAchievements();
+  }
+}
+
+function readAchievementDuration(file, signal){
+  if (signal.aborted) return Promise.resolve(0);
+  return new Promise(resolve => {
+    const audio = new Audio();
+    const url = URL.createObjectURL(file);
+    const finish = (duration=0) => {
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', cancel);
+      audio.onloadedmetadata = audio.onerror = null;
+      audio.removeAttribute('src');
+      audio.load();
+      URL.revokeObjectURL(url);
+      resolve(Number.isFinite(duration) && duration > 0 ? duration : 0);
+    };
+    const cancel = () => finish();
+    const timeout = setTimeout(cancel, 6000);
+    signal.addEventListener('abort', cancel, { once:true });
+    audio.preload = 'metadata';
+    audio.onloadedmetadata = () => finish(audio.duration);
+    audio.onerror = cancel;
+    audio.src = url;
+  });
+}
+
+async function collectAchievementDurations(progress, recordings){
+  try{
+    for (const recording of recordings){
+      if (progress.abort.signal.aborted) break;
+      if (progress.durations.get(recording.id)?.stamp === recording.stamp) continue;
+      let seconds = 0;
+      try{
+        const file = await recording.handle.getFile();
+        if (fileStamp(file) === recording.stamp) seconds = await readAchievementDuration(file, progress.abort.signal);
+      } catch(err){ console.warn('Could not read recording duration for achievements:', err); }
+      if (progress.abort.signal.aborted) break;
+      progress.durations.set(recording.id, { stamp:recording.stamp, seconds });
+      if (!updateAchievements()) break;
+    }
+  } finally {
+    progress.durationCheck = null;
+    if (folderAchievements === progress) updateAchievements();
+  }
+}
+
+function achievementTotals(progress){
+  const projects = state.projects || [];
+  const projectCounts = projects.map(project => project.recordings.length);
+  const recordings = projects.flatMap(project => project.recordings);
+  let seconds = 0;
+  let hasUnreadDuration = false;
+  let unavailable = 0;
+  for (const recording of recordings){
+    const measured = progress?.durations.get(recording.id);
+    if (measured?.stamp === recording.stamp){
+      seconds += measured.seconds;
+      if (!measured.seconds) unavailable++;
+    } else hasUnreadDuration = true;
+  }
+  return {projectCounts, recordings, seconds, hasUnreadDuration, unavailable};
+}
+
+function updateAchievements(){
+  const progress = folderAchievements;
+  if (!progress || !state.projects) return false;
+  if (!achievementsDialog.open && progress.unlocked.size === UNLOCKABLE_FEATURES.length){
+    progress.unlockDurationPending = false;
+    finishSaveAchievementCheck(progress);
+    return false;
+  }
+  const totals = achievementTotals(progress);
+  const {projectCounts, recordings, seconds, hasUnreadDuration} = totals;
+  let changed = false;
+  let needsDuration = false;
+  for (const feature of UNLOCKABLE_FEATURES){
+    if (progress.unlocked.has(feature.id)) continue;
+    const qualifiedProjects = feature.perProject
+      ? projectCounts.filter(count => count >= feature.perProject).length : projectCounts.length;
+    if (qualifiedProjects < feature.projects || recordings.length < (feature.recordings || 0)) continue;
+    if (feature.minutes && seconds < feature.minutes * 60){
+      needsDuration ||= hasUnreadDuration;
+      continue;
+    }
+    progress.unlocked.add(feature.id);
+    progress.saveCheck?.earned.push(feature.id);
+    changed = true;
+  }
+  if (changed){
+    saveFolderAchievements(progress);
+    updateFeatureControls();
+  }
+  progress.unlockDurationPending = needsDuration;
+  const checkDurations = needsDuration || (achievementsDialog.open && hasUnreadDuration);
+  if (checkDurations && !progress.durationCheck) progress.durationCheck = collectAchievementDurations(progress, recordings);
+  if (!needsDuration) finishSaveAchievementCheck(progress);
+  renderAchievements(totals);
+  return checkDurations;
+}
+
+function finishSaveAchievementCheck(progress){
+  const check = progress.saveCheck;
+  if (!check) return;
+  progress.saveCheck = null;
+  check.finished = true;
+  queueSaveCelebration(check);
+}
+
+function queueSaveCelebration(check){
+  if (!check?.finished || !check.returnedToLibrary || check.progress !== folderAchievements) return;
+  for (const id of check.earned) check.progress.celebrations.add(id);
+  check.earned.length = 0;
+  showPendingUnlocks();
+}
+
+function showPendingUnlocks(){
+  const earned = folderAchievements?.celebrations;
+  if (!earned?.size || state.view === 'view-recorder' || folderOperationActive ||
+      document.visibilityState !== 'visible' || achievementsDialog.open || unlockDialog.open ||
+      modalBackdrop.open || saveDialog.open) return;
+  const features = UNLOCKABLE_FEATURES.filter(feature => earned.has(feature.id));
+  document.getElementById('unlock-caption').textContent = features.length === 1
+    ? 'You unlocked a new feature.' : `You unlocked ${features.length} new features.`;
+  document.getElementById('unlock-list').innerHTML = features.map(feature => achievementRow(feature, true)).join('');
+  earned.clear();
+  unlockDialog.showModal();
+}
+
+function achievementRow(feature, unlocked){
+  const description = unlocked ? feature.use : unlockCriteria(feature);
+  return `<li class="achievement-row${unlocked ? '' : ' is-locked'}" data-feature="${feature.id}">
+    <span class="achievement-icon">${toolIcon(feature.icon)}</span>
+    <div><h3>${feature.title}</h3><p>${description}</p></div>
+    <span class="achievement-state" role="img" aria-label="${unlocked ? 'Unlocked' : 'Locked'}">${toolIcon(unlocked ? 'check' : 'lock')}</span>
+  </li>`;
+}
+
+function renderAchievements(totals){
+  if (!achievementsDialog.open) return;
+  totals ??= achievementTotals(folderAchievements);
+  const {projectCounts, recordings, seconds, hasUnreadDuration, unavailable} = totals;
+  document.getElementById('library-projects').textContent = projectCounts.length.toLocaleString();
+  document.getElementById('library-recordings').textContent = recordings.length.toLocaleString();
+  const hours = Math.floor(seconds / 3600);
+  document.getElementById('library-duration').textContent = hours ? `${hours}:${fmtTime(seconds % 3600)}` : fmtTime(seconds);
+  const count = folderAchievements?.unlocked.size || 0;
+  const summary = `${count} of ${UNLOCKABLE_FEATURES.length} earned`;
+  const countLabel = document.getElementById('achievements-count');
+  const list = document.getElementById('achievement-list');
+  if (countLabel.textContent !== summary || !list.childElementCount){
+    countLabel.textContent = summary;
+    list.innerHTML = [...BASIC_FEATURES, ...UNLOCKABLE_FEATURES]
+      .map(feature => achievementRow(feature, !unlockableById.has(feature.id) || featureUnlocked(feature.id))).join('');
+  }
+  const status = hasUnreadDuration ? 'Checking recording durations...'
+    : unavailable ? `Duration unavailable for ${unavailable} ${unavailable === 1 ? 'recording' : 'recordings'}.`
+    : folderAchievements?.storageError ? 'This browser could not save achievement progress.' : '';
+  const statusLabel = document.getElementById('achievements-status');
+  if (statusLabel.textContent !== status) statusLabel.textContent = status;
+  renderTrashLimit();
+}
+
+const trashLimitInput = document.getElementById('trash-limit');
+function renderTrashLimit(){
+  trashLimitInput.checked = !!trashRetention?.enabled;
+  trashLimitInput.disabled = !trashRetention || trashRetention.busy;
+  document.getElementById('trash-limit-error').textContent = trashRetention?.error || '';
+}
+
+async function setTrashLimit(enable){
+  const policy = trashRetention;
+  if (!policy || policy.busy || policy.enabled === enable) return;
+  policy.busy = true;
+  policy.error = '';
+  renderTrashLimit();
+  try{
+    await folderOperation(() => withTrashRetention(async current => {
+      if (current.enabled === enable) return;
+      let order = current.order;
+      if (enable){
+        // Check that the opt-in can be stored before any permanent deletion.
+        await persistTrashRetention(current, false, order);
+        const trash = await trashDirectory(false);
+        if (trash){
+          const removed = await trimTrash(trash, current);
+          order = order.filter(entry => !removed.has(entry.name));
+        }
+      }
+      await persistTrashRetention(current, enable, order);
+    }));
+  } catch(err){
+    policy.error = `Could not change the trash limit. ${err.message || err}`;
+  } finally {
+    policy.busy = false;
+    renderTrashLimit();
+  }
+}
+
+trashLimitInput.addEventListener('change', () => {
+  const enable = trashLimitInput.checked;
+  renderTrashLimit();
+  if (!enable){ setTrashLimit(false); return; }
+  confirmDialog({
+    title:'Keep trash under 1 GB?',
+    desc:'Tapes will permanently delete its oldest tracked trash items as needed, starting now. Untracked items are kept.',
+    confirmLabel:'Enable limit', danger:true, onConfirm:() => setTrashLimit(true)
+  });
+});
+
+const achievementsButton = document.getElementById('btn-achievements');
+achievementsButton.innerHTML = toolIcon('award');
+const closeAchievementsButton = document.getElementById('btn-close-achievements');
+closeAchievementsButton.innerHTML = toolIcon('close');
+achievementsButton.addEventListener('click', () => {
+  if (!state.tapesDirHandle || achievementsDialog.open) return;
+  achievementsDialog.showModal();
+  updateAchievements();
+});
+closeAchievementsButton.addEventListener('click', () => achievementsDialog.close());
+document.getElementById('btn-dismiss-unlock').addEventListener('click', () => unlockDialog.close());
+achievementsDialog.addEventListener('click', event => {
+  if (event.target !== achievementsDialog) return;
+  const rect = achievementsDialog.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom){
+    achievementsDialog.close();
+  }
+});
+
 /* ===================== View switching ===================== */
 function showView(id){
   if (id !== 'view-project' && merge.active) resetMergeSelection();
   state.view = id;
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   document.getElementById(id).classList.add('active');
+  showPendingUnlocks();
 }
 
 /* ===================== Modal helper ===================== */
@@ -1201,7 +1774,7 @@ const modalBackdrop = document.getElementById('modal-backdrop');
 function openModal(html){
   if (folderOperationActive) return;
   document.getElementById('modal-sheet').innerHTML = html;
-  modalBackdrop.classList.toggle('centered', saveDialog.open);
+  modalBackdrop.classList.toggle('centered', saveDialog.open || achievementsDialog.open);
   modalBackdrop.classList.add('active');
   if (!modalBackdrop.open) modalBackdrop.showModal();
 }
@@ -1242,7 +1815,7 @@ function updateFolderUI(){
   const importWrap = document.getElementById('import-fab-wrap');
   const newProjectBtn = document.getElementById('btn-new-project');
   const hasFolder = !!state.tapesDirHandle && !!state.projects;
-  document.getElementById('btn-refresh').disabled = !hasFolder;
+  achievementsButton.hidden = !hasFolder;
 
   if (hasFolder){
     statusEl.textContent = `Folder: ${state.tapesDirHandle.name}`;
@@ -1333,7 +1906,6 @@ async function renderProjects(){
 
 document.getElementById('btn-import-tapes').addEventListener('click', importTapesFolder);
 document.getElementById('btn-import-tapes-main').addEventListener('click', importTapesFolder);
-document.getElementById('btn-refresh').addEventListener('click', () => refreshFolder());
 
 function nameDialog(title, initialName, label, onSave, recordingName=false){
   openModal(`
@@ -1434,6 +2006,35 @@ function deleteProject(id){
   });
 }
 
+function setFeatureControl(control, id, title, unavailable=false){
+  if (!control) return;
+  control.disabled = unavailable || !featureUnlocked(id);
+  control.title = featureTitle(id, title);
+}
+
+function updateRecordingFeatureControls(recording){
+  const id = recording.id;
+  const speed = document.querySelector(`[data-speed-for="${id}"]`);
+  if (speed){
+    setFeatureControl(speed, 'speed', `Playback speed: ${recording.playbackRate}x`);
+    const label = speed.closest('.speed-control');
+    label.title = speed.title;
+    label.classList.toggle('is-locked', !featureUnlocked('speed'));
+  }
+  setFeatureControl(document.querySelector(`[data-append="${id}"]`), 'append', 'Append recording', recording.audioError);
+  setFeatureControl(document.querySelector(`[data-summarise="${id}"]`), 'summarise', 'Summarise recording', recording.audioError);
+}
+
+function updateFeatureControls(){
+  if (state.view === 'view-project'){
+    for (const recording of currentProject()?.recordings || []) updateRecordingFeatureControls(recording);
+    updateMergeUI();
+  } else if (state.view === 'view-recorder'){
+    updatePeekControls();
+    updateSummaryPlayer();
+  }
+}
+
 /* ===================== Project (recordings) view ===================== */
 async function openProject(projectId){
   if (!requireTapesFolder()) return;
@@ -1507,6 +2108,7 @@ async function renderRecordings(){
   `).join('');
 
   recs.forEach(r => {
+    updateRecordingFeatureControls(r);
     const wf = listEl.querySelector(`[data-waveform-for="${r.id}"]`);
     const peaks = r.peaks && r.peaks.length ? r.peaks : new Array(NUM_PEAKS).fill(0.15);
     wf.innerHTML = peaks.map(p => `<span class="bar" style="height:${Math.max(8, p * 100)}%"></span>`).join('');
@@ -1535,7 +2137,7 @@ async function renderRecordings(){
     el.addEventListener('change', () => {
       const speed = Number(el.value);
       const recording = currentProject()?.recordings.find(r => r.id === el.dataset.speedFor);
-      if (!recording || !PLAYBACK_SPEEDS.includes(speed)) return;
+      if (!featureUnlocked('speed') || !recording || !PLAYBACK_SPEEDS.includes(speed)) return;
       recording.playbackRate = speed;
       el.title = `Playback speed: ${speed}x`;
       el.closest('.speed-control').title = el.title;
@@ -1606,7 +2208,7 @@ function updateMergeUI(){
     document.getElementById(id).disabled = merge.active;
   }
   const button = document.getElementById('btn-merge-recordings');
-  button.disabled = merge.busy || (!merge.active && recordings.filter(r => !r.audioError).length < 2);
+  setFeatureControl(button, 'merge', 'Merge recordings', merge.busy || (!merge.active && recordings.filter(r => !r.audioError).length < 2));
   button.classList.toggle('is-active', merge.active);
   button.setAttribute('aria-pressed', String(merge.active));
   const count = merge.selectedIds.length;
@@ -1648,7 +2250,7 @@ function toggleMergeSelection(id){
 
 document.getElementById('btn-merge-recordings').innerHTML = toolIcon('merge');
 document.getElementById('btn-merge-recordings').addEventListener('click', () => {
-  if (!requireTapesFolder() || merge.busy) return;
+  if (!requireTapesFolder() || !featureUnlocked('merge') || merge.busy) return;
   if (merge.active) resetMergeSelection();
   else {
     merge.active = true;
@@ -1663,7 +2265,7 @@ document.getElementById('btn-cancel-merge').addEventListener('click', () => {
 });
 
 document.getElementById('btn-merge-selected').addEventListener('click', async () => {
-  if (!merge.active || merge.busy || merge.selectedIds.length < 2) return;
+  if (!featureUnlocked('merge') || !merge.active || merge.busy || merge.selectedIds.length < 2) return;
   const attempt = ++merge.attempt;
   const projectId = merge.projectId;
   const ids = [...merge.selectedIds];
@@ -1774,10 +2376,7 @@ function paintMetadata(recording){
   if (wf && recording.peaks){
     wf.innerHTML = recording.peaks.map(p => `<span class="bar" style="height:${Math.max(8, Math.min(1, p) * 100)}%"></span>`).join('');
   }
-  const append = document.querySelector(`[data-append="${recording.id}"]`);
-  if (append) append.disabled = recording.audioError;
-  const summarise = document.querySelector(`[data-summarise="${recording.id}"]`);
-  if (summarise) summarise.disabled = recording.audioError;
+  updateRecordingFeatureControls(recording);
   updateMergeUI();
   if (state.player.currentRecordingId === recording.id){
     updateWaveformProgress(recording.id, playerEl.currentTime, playerEl.duration);
@@ -1939,8 +2538,10 @@ function onWaveformClick(e, rec){
 const rec = state.recorder;
 const summaryPlayer = document.getElementById('summary-player');
 const peekPlayer = document.getElementById('peek-player');
-const peekControls = document.getElementById('peek-controls');
+const peekButton = document.getElementById('btn-peek');
+peekButton.innerHTML = toolIcon('headphones');
 let peekUrl = null;
+let peekSamples = 0;
 const summary = { sourceId:null, sourceStamp:null, sourceFileName:null, session:0, playRequest:0, objectUrl:null, duration:0, loading:false, finished:false, error:'' };
 
 function updateSummaryPlayer(){
@@ -1957,7 +2558,7 @@ function updateSummaryPlayer(){
   play.title = play.getAttribute('aria-label');
   const disabled = summary.loading || summary.finished || rec.starting || rec.stopping || !!peekUrl;
   play.disabled = disabled;
-  document.getElementById('summary-speed').disabled = disabled;
+  setFeatureControl(document.getElementById('summary-speed'), 'speed', 'Original playback speed', disabled);
   const seek = document.getElementById('summary-seek');
   seek.disabled = disabled || !(duration > 0);
   seek.value = Math.round(fraction * 1000);
@@ -2071,7 +2672,7 @@ window.addEventListener('keydown', async event => {
   event.preventDefault();
   event.stopPropagation();
   if (event.repeat || playbackShortcutBusy || folderOperationActive || merge.busy ||
-      modalBackdrop.open || saveDialog.open || peekUrl ||
+      modalBackdrop.open || saveDialog.open || achievementsDialog.open || unlockDialog.open || peekUrl ||
       rec.starting || rec.stopping || (rec.active && !rec.paused) || rec.pendingRawSamples) return;
   const id = state.player.lastPlayedId;
   if (!id) return;
@@ -2093,7 +2694,7 @@ window.addEventListener('keyup', event => {
 
 document.getElementById('summary-speed').addEventListener('change', e => {
   const rate = Number(e.target.value);
-  if (!PLAYBACK_SPEEDS.includes(rate)) return;
+  if (!featureUnlocked('speed') || !PLAYBACK_SPEEDS.includes(rate)) return;
   summaryPlayer.defaultPlaybackRate = rate;
   summaryPlayer.playbackRate = rate;
   const source = state.projects?.flatMap(p => p.recordings).find(r => r.id === summary.sourceId);
@@ -2142,6 +2743,7 @@ function setRecorderTitle(title, projectName=''){
 }
 
 async function startRecorder(appendTargetId, summarySourceId=null){
+  if ((appendTargetId && !featureUnlocked('append')) || (summarySourceId && !featureUnlocked('summarise'))) return;
   await refreshFolder();
   const selectedProject = currentProject();
   if (!selectedProject) return;
@@ -2302,6 +2904,7 @@ document.getElementById('btn-start-record').addEventListener('click', async () =
     document.getElementById('transport-active').style.display = 'flex';
     document.getElementById('recorder-hint').style.display = 'none';
     setRecordingIndicator('live');
+    updatePeekControls();
     rec.timerInterval = setInterval(() => {
       const secs = rec.totalSamples / (rec.actualSampleRate || RECORD_SAMPLE_RATE);
       document.getElementById('timer').textContent = fmtTime(secs);
@@ -2351,8 +2954,11 @@ function startLevelMeter(){
 }
 
 function setRecorderPaused(paused){
-  if (!rec.active || rec.stopping || peekUrl) return;
-  if (!paused) pauseSummaryPlayback();
+  if (!rec.active || rec.stopping) return;
+  if (!paused){
+    stopPeek();
+    pauseSummaryPlayback();
+  }
   rec.paused = paused;
   muteMicrophone(rec.paused);
   document.getElementById('icon-pause').style.display = rec.paused ? 'none' : 'inline';
@@ -2365,9 +2971,9 @@ function setRecorderPaused(paused){
 }
 
 function updatePeekControls(){
-  peekControls.hidden = !(rec.active && rec.paused && !rec.stopping);
-  for (const button of peekControls.querySelectorAll('button')) button.disabled = !!peekUrl || !rec.totalSamples;
-  document.getElementById('btn-pause-resume').disabled = !!peekUrl;
+  const title = peekUrl ? 'Peek back 5 more seconds' : 'Peek at the last 5 seconds';
+  setFeatureControl(peekButton, 'peek', title, !rec.active || !rec.paused || rec.stopping || !rec.totalSamples);
+  peekButton.classList.toggle('is-previewing', !!peekUrl);
 }
 
 function stopPeek(){
@@ -2378,45 +2984,61 @@ function stopPeek(){
     peekPlayer.load();
     URL.revokeObjectURL(peekUrl);
     peekUrl = null;
+    peekSamples = 0;
     if (rec.active && rec.paused) setRecordingIndicator('paused');
     updateSummaryPlayer();
   }
   updatePeekControls();
 }
 
-function playPeek(seconds){
-  if (!rec.active || !rec.paused || rec.stopping || peekUrl || !rec.totalSamples) return;
+function playPeek(){
+  if (!featureUnlocked('peek') || !rec.active || !rec.paused || rec.stopping || !rec.totalSamples) return;
   const sampleRate = rec.actualSampleRate || RECORD_SAMPLE_RATE;
-  const samples = new Float32Array(Math.min(rec.totalSamples, seconds * sampleRate));
-  let end = samples.length;
-  // Walk backward from the pause point so preview work is bounded by its duration.
-  for (let i = rec.chunks.length - 1; end > 0 && i >= 0; i--){
-    const chunk = rec.chunks[i];
-    const count = Math.min(end, chunk.length);
-    end -= count;
-    samples.set(chunk.subarray(chunk.length - count), end);
+  const alreadyPeeking = peekUrl && !peekPlayer.ended;
+  const sampleCount = Math.min(rec.totalSamples, (alreadyPeeking ? peekSamples : 0) + 5 * sampleRate);
+  if (alreadyPeeking && sampleCount === peekSamples){
+    if (peekPlayer.readyState >= HTMLMediaElement.HAVE_METADATA) peekPlayer.currentTime = 0;
+    return;
   }
-  pauseSummaryPlayback();
-  const url = URL.createObjectURL(encodeWAV(samples, sampleRate));
-  peekUrl = url;
-  updatePeekControls();
-  updateSummaryPlayer();
-  document.getElementById('rec-state-label').textContent = 'Playing preview';
-  const failed = () => {
-    if (peekUrl !== url) return;
+  let url;
+  const unavailable = () => {
     stopPeek();
     document.getElementById('rec-state-label').textContent = 'Preview unavailable';
   };
+  try{
+    const samples = new Float32Array(sampleCount);
+    let end = samples.length;
+    // Every wider preview still ends at the same pause point.
+    for (let i = rec.chunks.length - 1; end > 0 && i >= 0; i--){
+      const chunk = rec.chunks[i];
+      const count = Math.min(end, chunk.length);
+      end -= count;
+      samples.set(chunk.subarray(chunk.length - count), end);
+    }
+    url = URL.createObjectURL(encodeWAV(samples, sampleRate));
+  } catch(err){
+    console.warn('Could not prepare preview:', err);
+    unavailable();
+    return;
+  }
+  const previousUrl = peekUrl;
+  peekUrl = url;
+  peekSamples = sampleCount;
+  pauseSummaryPlayback();
+  updatePeekControls();
+  document.getElementById('rec-state-label').textContent = `Peeking (${Math.ceil(sampleCount / sampleRate)}s)`;
+  const failed = () => { if (peekUrl === url) unavailable(); };
   peekPlayer.onended = () => { if (peekUrl === url && peekPlayer.ended) stopPeek(); };
   peekPlayer.onerror = () => { if (peekPlayer.error) failed(); };
-  peekPlayer.onpause = () => { if (peekPlayer.paused && !peekPlayer.ended && peekUrl === url) stopPeek(); };
+  peekPlayer.onpause = () => {
+    if (peekUrl === url && peekPlayer.currentSrc === url && peekPlayer.paused && !peekPlayer.ended) stopPeek();
+  };
   peekPlayer.src = url;
+  if (previousUrl) URL.revokeObjectURL(previousUrl);
   peekPlayer.play().catch(failed);
 }
 
-for (const button of peekControls.querySelectorAll('[data-peek]')){
-  button.addEventListener('click', () => playPeek(Number(button.dataset.peek)));
-}
+peekButton.addEventListener('click', playPeek);
 
 document.getElementById('btn-pause-resume').addEventListener('click', () => {
   setRecorderPaused(!rec.paused);
@@ -2565,6 +3187,17 @@ async function returnToLibrary(){
   }
 }
 
+async function returnAfterRecordingSave(saveCheck, warning=''){
+  rec.pendingRawSamples = null;
+  resetRecorderUI();
+  await returnToLibrary();
+  if (warning) alert(warning);
+  if (saveCheck){
+    saveCheck.returnedToLibrary = true;
+    queueSaveCelebration(saveCheck);
+  }
+}
+
 document.getElementById('btn-save-separate').addEventListener('click', showNewRecordingSave);
 document.getElementById('btn-draft-project').addEventListener('click', () => {
   nameDialog('New project', '', 'Create', async name => {
@@ -2663,7 +3296,7 @@ async function saveRecording({fileName, overwrite=false, trashSources=false} = {
   let warning = '';
   try{
     fileName ??= requestedFileName();
-    await folderOperation(async () => {
+    const saveCheck = await folderOperation(async () => {
       const project = state.projects.find(p => p.id === projectId);
       const dir = await getProjectDir(project);
       const blob = encodeWAV(rec.pendingRawSamples, rec.pendingSampleRate);
@@ -2698,11 +3331,8 @@ async function saveRecording({fileName, overwrite=false, trashSources=false} = {
         }
       }
       state.currentProjectId = project.id;
-    });
-    rec.pendingRawSamples = null;
-    resetRecorderUI();
-    await returnToLibrary();
-    if (warning) alert(warning);
+    }, {recordingSave:true});
+    await returnAfterRecordingSave(saveCheck, warning);
   } catch(err){
     console.error(err);
     showRecordingSaveError(overwrite ? `Could not overwrite. ${err.message || err} Your summary is still available to save separately.`
@@ -2730,7 +3360,7 @@ document.getElementById('btn-save-append').addEventListener('click', async () =>
   const button = document.getElementById('btn-save-append');
   button.disabled = true;
   try{
-    await folderOperation(async () => {
+    const saveCheck = await folderOperation(async () => {
       const project = state.projects.find(p => p.id === rec.projectId);
       const target = project?.recordings.find(r => r.id === rec.appendTargetId);
       if (!target) throw new Error('The original recording moved or was deleted.');
@@ -2743,10 +3373,8 @@ document.getElementById('btn-save-append').addEventListener('click', async () =>
         throw new Error('The original recording changed during the save.');
       }
       await writeBlob(target.handle, blob);
-    });
-    rec.pendingRawSamples = null;
-    resetRecorderUI();
-    await returnToLibrary();
+    }, {recordingSave:true});
+    await returnAfterRecordingSave(saveCheck);
   } catch(err){
     console.error(err);
     alert(`Could not append. ${err.message || err} Your new take is still available to save separately.`);
@@ -2758,12 +3386,18 @@ document.getElementById('btn-save-append').addEventListener('click', async () =>
 updateFolderUI();
 renderProjects();
 restoreStoredTapesFolder();
+for (const dialog of [achievementsDialog, unlockDialog, modalBackdrop, saveDialog]){
+  dialog.addEventListener('close', showPendingUnlocks);
+}
 setInterval(() => {
   if (document.visibilityState === 'visible') refreshFolder();
 }, 3000);
 window.addEventListener('focus', () => refreshFolder());
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') refreshFolder();
+  if (document.visibilityState === 'visible'){
+    refreshFolder();
+    showPendingUnlocks();
+  }
 });
 window.addEventListener('beforeunload', event => {
   if (rec.active || rec.pendingRawSamples || folderOperationActive){

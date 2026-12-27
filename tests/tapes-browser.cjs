@@ -14,7 +14,10 @@ const html = source.replace(marker, `globalThis.TapesTest = {
   resumePlayback, encodeWAV, state, playerEl, useTapesFolder, startRecorder,
   closeSummaryPlayer, summary, rec, validateRecordingName, validateProjectName,
   showNewRecordingSave, saveRecording, isPlaybackSpace, closeRecordingSaveDialog,
-  playPeek, stopPeek, peekPlayer, setRecorderPaused
+  playPeek, stopPeek, peekPlayer, setRecorderPaused, featureUnlocked, updateAchievements,
+  saveFolderAchievements, loadFolderAchievements, planTrashTrim, TRASH_LIMIT_BYTES,
+  get folderAchievements() { return folderAchievements; },
+  get trashRetention() { return trashRetention; }
 };\n${marker}`);
 
 (async () => {
@@ -45,7 +48,7 @@ const html = source.replace(marker, `globalThis.TapesTest = {
       const storage = await navigator.storage.getDirectory();
       const rootName = 'tapes-verification-' + crypto.randomUUID();
       const root = await storage.getDirectoryHandle(rootName, {create: true});
-      T.state.tapesDirHandle = root;
+      await T.useTapesFolder(root);
       try {
         const directory = await root.getDirectoryHandle('Project', {create: true});
         const file = await directory.getFileHandle('voice.wav', {create: true});
@@ -118,6 +121,21 @@ const html = source.replace(marker, `globalThis.TapesTest = {
         await rejects(() => root.getDirectoryHandle('Renamed project'), 'NotFoundError');
         results.push('Rename and trash preserve file/nested-project bytes; collisions keep both backups');
 
+        const retentionFixture = await root.getDirectoryHandle('retention-check', {create: true});
+        const tracked = await retentionFixture.getFileHandle('tracked.wav', {create: true});
+        const untracked = await retentionFixture.getFileHandle('untracked.wav', {create: true});
+        await write(tracked, '1234'); await write(untracked, '5678');
+        const policy = {order: [{name: 'tracked.wav', handle: tracked, stamp: T.fileStamp(await tracked.getFile())}]};
+        // Model near-capacity usage numerically without allocating a gigabyte.
+        const incoming = T.TRASH_LIMIT_BYTES - 6;
+        const planned = await T.planTrashTrim(retentionFixture, policy, incoming);
+        check(planned.length === 1 && planned[0].name === 'tracked.wav', 'Cleanup selected an untracked item');
+        await rejects(() => T.planTrashTrim(retentionFixture, policy, incoming, 'tracked.wav'), 'Error');
+        await write(tracked, 'changed');
+        await rejects(() => T.planTrashTrim(retentionFixture, policy, incoming), 'Error');
+        check((await untracked.getFile()).size === 4 && (await tracked.getFile()).size === 7, 'Planning removed source files');
+        results.push('Trash cleanup plans only tracked unchanged items and protects current backups');
+
         const icon = document.createElement('span'); icon.dataset.iconFor = 'play-test'; document.body.append(icon);
         const realPlay = T.playerEl.play;
         const alerts = []; window.alert = message => alerts.push(message);
@@ -157,8 +175,30 @@ const html = source.replace(marker, `globalThis.TapesTest = {
       }
       T.state.player.currentRecordingId = null;
       await T.useTapesFolder(folder);
+      if (T.featureUnlocked('merge') || T.featureUnlocked('peek')) throw Error('Advanced features start unlocked');
+      if (T.trashRetention.enabled) throw Error('Trash limit should default to off');
+      // Supply measured library totals to test the unlock thresholds independently
+      // of audio length and then run the file workflows with those earned unlocks.
+      const realProjects = T.state.projects;
+      const progress = T.folderAchievements;
+      T.state.projects = Array.from({length: 5}, (_, p) => ({id: 'p'+p, name: 'p'+p,
+        recordings: Array.from({length: 4}, (_, r) => {
+          const id = `p${p}r${r}`;
+          progress.durations.set(id, {stamp: 'measured', seconds: 120});
+          return {id, stamp: 'measured'};
+        })}));
+      T.updateAchievements();
+      for (const id of ['append', 'speed', 'summarise', 'merge', 'peek']) {
+        if (!T.featureUnlocked(id)) throw Error('Qualified feature did not unlock: '+id);
+      }
+      await T.saveFolderAchievements(progress);
+      const stored = await T.loadFolderAchievements(folder);
+      if (stored.unlocked.size !== 5) throw Error('Unlocks did not persist');
+      stored.abort.abort();
+      T.state.projects = realProjects;
       window.fixtureFolder = folder;
     });
+    console.log('PASS: Advanced features start locked, unlock for qualifying totals, and persist per folder; trash limit defaults off');
     await page.locator('[data-project-id]').click();
     await page.waitForFunction(() => [...document.querySelectorAll('[data-duration-for]')].every(e => e.textContent === '00:01'));
     await page.locator('#btn-merge-recordings').click();
@@ -295,17 +335,19 @@ const html = source.replace(marker, `globalThis.TapesTest = {
       if (blob.size !== 80044) throw Error('Peek does not contain the last five seconds');
       const bytes = new DataView(await blob.arrayBuffer());
       if (Math.abs(bytes.getInt16(44, true) / 32767 - .6) > .01) throw Error('Peek took the wrong samples');
-      T.setRecorderPaused(false);
-      if (!rec.paused) throw Error('Recorder resumed during peek');
+      T.playPeek();
+      const expanded = await (await fetch(T.peekPlayer.src)).blob();
+      if (expanded.size !== 160044) throw Error('Second peek does not extend to ten seconds');
+      const expandedBytes = new DataView(await expanded.arrayBuffer());
+      if (Math.abs(expandedBytes.getInt16(44, true) / 32767 - .2) > .01) throw Error('Expanded peek took the wrong samples');
       if (rec.totalSamples !== 80000 || rec.chunks.length !== 2) throw Error('Peek changed captured audio');
-      T.stopPeek();
       T.setRecorderPaused(false);
-      if (rec.paused) throw Error('Recorder cannot resume after peek');
+      if (rec.paused || T.peekPlayer.getAttribute('src')) throw Error('Resume did not stop preview');
       rec.active = false; rec.chunks = []; rec.totalSamples = 0;
     });
     await page.locator('#btn-cancel-recorder').click();
     await page.waitForFunction(() => TapesTest.state.view === 'view-project');
-    console.log('PASS: Peek previews the last five seconds without changing captured audio and guards resume');
+    console.log('PASS: Repeated peek expands from five to ten seconds, preserves captured audio, and stops on resume');
     await page.evaluate(async () => {
       TapesTest.state.tapesDirHandle = null;
       await (await navigator.storage.getDirectory()).removeEntry('merge-fixture', {recursive: true});
