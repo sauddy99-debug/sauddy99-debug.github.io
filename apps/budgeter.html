@@ -1,0 +1,816 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Shared Home Budget</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: light-dark(#f5f2eb, #111513);
+      --surface: light-dark(#ffffff, #1a201d);
+      --surface-soft: light-dark(#ece8df, #222a26);
+      --text: light-dark(#18201c, #edf3ef);
+      --muted: light-dark(#657069, #aab5ae);
+      --border: light-dark(#d8d4ca, #344039);
+      --accent: light-dark(#176b4d, #6fd7a8);
+      --accent-soft: light-dark(#dff1e8, #153e2e);
+      --danger: light-dark(#a73b32, #ff8f85);
+      --shadow: 0 10px 30px light-dark(rgba(34,45,39,.08), rgba(0,0,0,.25));
+      --radius: 18px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    button, input, select, textarea { font: inherit; }
+    button, input, textarea { color: inherit; }
+    button { cursor: pointer; }
+    .shell { width: min(1440px, 100%); margin: 0 auto; padding: 28px; }
+    .topbar {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 18px;
+      margin-bottom: 22px;
+    }
+    h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); letter-spacing: -.04em; line-height: 1.06; }
+    h2 { margin: 0; font-size: 20px; letter-spacing: -.02em; }
+    h3 { margin: 0; font-size: 15px; font-weight: 650; }
+    p { margin: 0; }
+    .subtitle { color: var(--muted); margin-top: 8px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+    .btn {
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      border-radius: 10px; padding: 9px 13px; font-weight: 650;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .btn.danger { color: var(--danger); }
+    .btn.small { padding: 6px 9px; font-size: 13px; }
+    .status {
+      display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px;
+      margin-top: 10px;
+    }
+    .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+    .stats {
+      display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 14px; margin-bottom: 18px;
+    }
+    .stat {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 18px; box-shadow: var(--shadow);
+    }
+    .stat-label { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+    .stat-value { font-size: clamp(24px, 3vw, 34px); font-weight: 750; letter-spacing: -.04em; }
+    .stat-note { color: var(--muted); font-size: 12px; margin-top: 5px; }
+    .overview {
+      display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px,.6fr); gap: 16px;
+      margin-bottom: 18px;
+    }
+    .panel {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 18px; box-shadow: var(--shadow);
+    }
+    .panel-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px;
+    }
+    .panel-note { color: var(--muted); font-size: 13px; }
+    .bars { display: grid; gap: 12px; }
+    .bar-line { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(140px, 2fr) auto; gap: 12px; align-items: center; }
+    .bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .track { height: 10px; background: var(--surface-soft); border-radius: 99px; overflow: hidden; }
+    .fill { height: 100%; background: var(--accent); border-radius: inherit; transition: width .2s ease; }
+    .bar-value { min-width: 110px; text-align: right; font-variant-numeric: tabular-nums; }
+    .insights { display: grid; gap: 12px; }
+    .insight { padding: 14px 0; border-bottom: 1px solid var(--border); }
+    .insight:last-child { border-bottom: 0; }
+    .insight strong { display: block; font-size: 20px; margin-top: 3px; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .tab {
+      border: 0; border-radius: 999px; padding: 8px 13px; background: transparent; color: var(--muted);
+      font-weight: 650;
+    }
+    .tab.active { background: var(--text); color: var(--bg); }
+    .workspace { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+    .workspace-head { padding: 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border); }
+    .workspace-body { padding: 0 18px 18px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 780px; }
+    th { text-align: left; color: var(--muted); font-size: 12px; font-weight: 650; padding: 12px 8px; border-bottom: 1px solid var(--border); }
+    td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tr:last-child td { border-bottom: 0; }
+    .field {
+      width: 100%; min-width: 120px; border: 1px solid transparent; background: transparent; border-radius: 8px;
+      padding: 8px; outline: none;
+    }
+    .field:hover { border-color: var(--border); background: var(--surface-soft); }
+    .field:focus { border-color: var(--accent); background: var(--surface-soft); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+    .field.money { text-align: right; min-width: 130px; font-variant-numeric: tabular-nums; }
+    .amount-wrap { position: relative; min-width: 150px; }
+    .amount-wrap::before { content: "₹"; position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+    .amount-wrap .field { padding-left: 28px; }
+    .delete { border: 0; background: transparent; color: var(--muted); padding: 8px; border-radius: 8px; }
+    .delete:hover { color: var(--danger); background: var(--surface-soft); }
+    .footer-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 14px; }
+    .muted { color: var(--muted); }
+    .rule-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+    .rule { display: grid; grid-template-columns: 1fr 110px; gap: 10px; align-items: center; }
+    .comp-card { border-bottom: 1px solid var(--border); padding: 14px 0; }
+    .comp-card:last-child { border-bottom: 0; }
+    .pointer-list { display: grid; gap: 8px; margin-top: 10px; }
+    .pointer-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+    .notice { padding: 12px 14px; background: var(--accent-soft); color: var(--text); border-radius: 10px; margin-bottom: 14px; }
+    .hidden { display: none !important; }
+    .toast {
+      position: fixed; right: 24px; bottom: 24px; background: var(--text); color: var(--bg);
+      padding: 11px 15px; border-radius: 10px; box-shadow: var(--shadow); opacity: 0;
+      transform: translateY(10px); pointer-events: none; transition: .2s ease; z-index: 20;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    @media (max-width: 900px) {
+      .stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
+      .overview { grid-template-columns: 1fr; }
+      .topbar { flex-direction: column; }
+      .actions { justify-content: flex-start; }
+    }
+    @media (max-width: 560px) {
+      .shell { padding: 16px; }
+      .stats { grid-template-columns: 1fr; }
+      .bar-line { grid-template-columns: 1fr auto; }
+      .track { grid-column: 1 / -1; grid-row: 2; }
+      .bar-value { min-width: auto; }
+      .rule-grid { grid-template-columns: 1fr; }
+      .workspace-head { align-items: flex-start; flex-direction: column; }
+    }
+    @media print {
+      body { background: #fff; color: #111; }
+      .actions, .tabs, .delete, .footer-row .btn { display: none !important; }
+      .panel, .stat, .workspace { box-shadow: none; }
+      .workspace-body { padding: 0; }
+      .table-wrap { overflow: visible; }
+      table { min-width: 0; font-size: 11px; }
+      .field { padding: 2px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <h1>Shared home budget</h1>
+        <p class="subtitle">Edit any amount below. Totals and category statistics update immediately.</p>
+        <div id="save-status" class="status" aria-live="polite">Ready</div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="print-btn" type="button">Print</button>
+        <button class="btn" id="import-btn" type="button">Import JSON</button>
+        <input id="import-file" type="file" accept="application/json,.json" hidden>
+        <button class="btn" id="download-sample-btn" type="button">Download sample JSON</button>
+        <button class="btn" id="export-btn" type="button">Download JSON</button>
+        <button class="btn danger" id="reset-btn" type="button">Reset</button>
+      </div>
+    </header>
+
+    <section class="stats" aria-label="Budget totals">
+      <article class="stat">
+        <div class="stat-label">Monthly recurring</div>
+        <div class="stat-value" id="monthly-total">₹0</div>
+        <div class="stat-note" id="monthly-note">0 known items</div>
+      </article>
+      <article class="stat">
+        <div class="stat-label">Annual recurring</div>
+        <div class="stat-value" id="annual-total">₹0</div>
+        <div class="stat-note">Monthly budget × 12</div>
+      </article>
+      <article class="stat">
+        <div class="stat-label">One-time setup</div>
+        <div class="stat-value" id="one-time-total">₹0</div>
+        <div class="stat-note" id="one-time-note">0 known items</div>
+      </article>
+      <article class="stat">
+        <div class="stat-label">First-year total</div>
+        <div class="stat-value" id="first-year-total">₹0</div>
+        <div class="stat-note">Annual recurring + setup</div>
+      </article>
+    </section>
+
+    <section class="overview">
+      <article class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Monthly spend by category</h2>
+            <p class="panel-note">Share of known recurring expenses</p>
+          </div>
+        </div>
+        <div class="bars" id="category-bars"></div>
+      </article>
+      <aside class="panel">
+        <div class="panel-head"><h2>Quick statistics</h2></div>
+        <div class="insights">
+          <div class="insight"><span class="muted">Largest category</span><strong id="largest-category">—</strong></div>
+          <div class="insight"><span class="muted">Largest recurring expense</span><strong id="largest-expense">—</strong></div>
+          <div class="insight"><span class="muted">Values still TBD</span><strong id="tbd-count">0</strong></div>
+        </div>
+      </aside>
+    </section>
+
+    <nav class="tabs" aria-label="Budget sections">
+      <button class="tab active" type="button" data-tab="recurring">Recurring expenses</button>
+      <button class="tab" type="button" data-tab="one-time">One-time expenses</button>
+      <button class="tab" type="button" data-tab="rules">Rules & notes</button>
+    </nav>
+
+    <section class="workspace">
+      <div id="recurring-panel" class="tab-panel">
+        <div class="workspace-head">
+          <div><h2>Recurring expenses</h2><p class="panel-note">Monthly value drives the recurring totals.</p></div>
+          <button class="btn primary" id="add-recurring" type="button">Add expense</button>
+        </div>
+        <div class="workspace-body">
+          <div class="notice">Tip: editing a recognizable original amount such as “₹300 / week” recalculates its monthly value.</div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Category</th><th>Expense</th><th>Original amount</th><th style="text-align:right">Monthly value</th><th aria-label="Actions"></th></tr></thead>
+              <tbody id="recurring-body"></tbody>
+            </table>
+          </div>
+          <div class="footer-row"><span class="muted" id="recurring-count"></span><button class="btn primary" id="add-recurring-bottom" type="button">Add expense</button></div>
+        </div>
+      </div>
+
+      <div id="one-time-panel" class="tab-panel hidden">
+        <div class="workspace-head">
+          <div><h2>One-time expenses</h2><p class="panel-note">Setup purchases and deposits.</p></div>
+          <button class="btn primary" id="add-one-time" type="button">Add expense</button>
+        </div>
+        <div class="workspace-body">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Expense</th><th style="text-align:right">Amount</th><th aria-label="Actions"></th></tr></thead>
+              <tbody id="one-time-body"></tbody>
+            </table>
+          </div>
+          <div class="footer-row"><span class="muted" id="one-time-count"></span><button class="btn primary" id="add-one-time-bottom" type="button">Add expense</button></div>
+        </div>
+      </div>
+
+      <div id="rules-panel" class="tab-panel hidden">
+        <div class="workspace-head"><div><h2>Conversion rules & savings notes</h2><p class="panel-note">Supporting details from the source budget.</p></div></div>
+        <div class="workspace-body">
+          <h3 style="margin:16px 0 10px">Conversion rules</h3>
+          <div class="rule-grid" id="rules-grid"></div>
+          <h3 style="margin:24px 0 6px">Cost minimization compensations</h3>
+          <div id="compensations"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="application/json" id="sample-budget-json">
+{
+  "monthly_known_total": 21270,
+  "one_time_known_total": 5050,
+  "recurring_expenses": [
+    {
+      "category": "Housing & Utilities",
+      "expense": "Rent",
+      "original_amount": "₹14,000 / month",
+      "monthly_value": 14000
+    },
+    {
+      "category": "Housing & Utilities",
+      "expense": "Electricity",
+      "original_amount": "₹1,000 / month",
+      "monthly_value": 1000
+    },
+    {
+      "category": "Housing & Utilities",
+      "expense": "Home internet",
+      "original_amount": "₹600 / month",
+      "monthly_value": 600
+    },
+    {
+      "category": "Housing & Utilities",
+      "expense": "Cooking gas",
+      "original_amount": "₹900 / 3 months",
+      "monthly_value": 300
+    },
+    {
+      "category": "Housing & Utilities",
+      "expense": "Renters insurance",
+      "original_amount": "₹2,400 / year",
+      "monthly_value": 200
+    },
+    {
+      "category": "Groceries",
+      "expense": "Milk",
+      "original_amount": "₹25 / day",
+      "monthly_value": 750
+    },
+    {
+      "category": "Groceries",
+      "expense": "Vegetables and pantry staples",
+      "original_amount": "₹650 / week",
+      "monthly_value": 2600
+    },
+    {
+      "category": "Transport",
+      "expense": "Bus and metro fares",
+      "original_amount": "₹250 / week",
+      "monthly_value": 1000
+    },
+    {
+      "category": "Transport",
+      "expense": "Bicycle tune-up",
+      "original_amount": "₹900 / 6 months",
+      "monthly_value": 150
+    },
+    {
+      "category": "Household Supplies",
+      "expense": "Laundry detergent",
+      "original_amount": "₹240 / 2 months",
+      "monthly_value": 120
+    },
+    {
+      "category": "Household Supplies",
+      "expense": "Water filter cartridge",
+      "original_amount": "₹600 / 4 months",
+      "monthly_value": 150
+    },
+    {
+      "category": "Mobile",
+      "expense": "Prepaid mobile plan",
+      "original_amount": "₹300 / month",
+      "monthly_value": 300
+    },
+    {
+      "category": "Subscriptions",
+      "expense": "Streaming subscription",
+      "original_amount": "₹1,200 / year",
+      "monthly_value": 100
+    }
+  ],
+  "one_time_expenses": [
+    {
+      "expense": "Moving van",
+      "amount": "₹2,500"
+    },
+    {
+      "expense": "Internet installation",
+      "amount": "₹750"
+    },
+    {
+      "expense": "Cookware set",
+      "amount": "₹1,800"
+    }
+  ],
+  "conversion_rules": {
+    "daily": "×30",
+    "weekly": "×4",
+    "every_2_months": "÷2",
+    "every_3_months": "÷3",
+    "every_4_months": "÷4",
+    "every_6_months": "÷6",
+    "annual": "÷12"
+  },
+  "cost_minimization_compensations": [
+    {
+      "compensation": "Sample note",
+      "pointers": [
+        "Sample budget. Replace these amounts with your own."
+      ]
+    }
+  ]
+}
+  </script>
+
+  <script>
+    (function () {
+      "use strict";
+      var ORIGINAL = JSON.parse(document.getElementById("sample-budget-json").textContent);
+      var STORAGE_KEY = "shared-home-budget-v1";
+      var data = loadData();
+      var saveTimer;
+      var toastTimer;
+
+      function deepCopy(value) { return JSON.parse(JSON.stringify(value)); }
+
+      function parseMoney(value) {
+        if (typeof value === "number" && isFinite(value)) return value;
+        if (typeof value !== "string") return null;
+        if (value.trim().toUpperCase() === "TBD" || !value.trim()) return null;
+        var cleaned = value.replace(/[^0-9.-]/g, "");
+        var n = Number(cleaned);
+        return isFinite(n) ? n : null;
+      }
+
+      function normalize(raw) {
+        var next = deepCopy(raw);
+        next.recurring_expenses = Array.isArray(next.recurring_expenses) ? next.recurring_expenses : [];
+        next.one_time_expenses = Array.isArray(next.one_time_expenses) ? next.one_time_expenses : [];
+        next.conversion_rules = next.conversion_rules || {};
+        next.cost_minimization_compensations = Array.isArray(next.cost_minimization_compensations) ? next.cost_minimization_compensations : [];
+        next.recurring_expenses.forEach(function (item) {
+          var n = parseMoney(item.monthly_value);
+          item.monthly_value = n === null ? "TBD" : n;
+        });
+        next.one_time_expenses.forEach(function (item) {
+          var n = parseMoney(item.amount);
+          item.amount = n === null ? "TBD" : n;
+        });
+        return next;
+      }
+
+      function loadData() {
+        try {
+          var saved = localStorage.getItem(STORAGE_KEY);
+          return normalize(saved ? JSON.parse(saved) : ORIGINAL);
+        } catch (e) {
+          return normalize(ORIGINAL);
+        }
+      }
+
+      function scheduleSave() {
+        clearTimeout(saveTimer);
+        document.getElementById("save-status").textContent = "Saving changes…";
+        saveTimer = setTimeout(function () {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+          document.getElementById("save-status").textContent = "Saved in this browser";
+        }, 250);
+      }
+
+      function formatMoney(value) {
+        return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(value || 0);
+      }
+
+      function showToast(message) {
+        var toast = document.getElementById("toast");
+        toast.textContent = message;
+        toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toast.classList.remove("show"); }, 1800);
+      }
+
+      function calculate() {
+        var recurringKnown = data.recurring_expenses.filter(function (x) { return typeof x.monthly_value === "number" && isFinite(x.monthly_value); });
+        var oneTimeKnown = data.one_time_expenses.filter(function (x) { return typeof x.amount === "number" && isFinite(x.amount); });
+        var monthly = recurringKnown.reduce(function (sum, x) { return sum + x.monthly_value; }, 0);
+        var oneTime = oneTimeKnown.reduce(function (sum, x) { return sum + x.amount; }, 0);
+        var categories = {};
+        recurringKnown.forEach(function (x) {
+          var key = x.category && x.category.trim() ? x.category.trim() : "Uncategorized";
+          categories[key] = (categories[key] || 0) + x.monthly_value;
+        });
+        var categoryList = Object.keys(categories).map(function (name) { return { name: name, value: categories[name] }; })
+          .sort(function (a, b) { return b.value - a.value; });
+        var largestExpense = recurringKnown.slice().sort(function (a, b) { return b.monthly_value - a.monthly_value; })[0];
+        return {
+          monthly: monthly,
+          annual: monthly * 12,
+          oneTime: oneTime,
+          firstYear: monthly * 12 + oneTime,
+          categories: categoryList,
+          largestExpense: largestExpense,
+          knownRecurring: recurringKnown.length,
+          knownOneTime: oneTimeKnown.length,
+          tbd: data.recurring_expenses.length - recurringKnown.length + data.one_time_expenses.length - oneTimeKnown.length
+        };
+      }
+
+      function updateStats() {
+        var s = calculate();
+        data.monthly_known_total = Number(s.monthly.toFixed(2));
+        data.one_time_known_total = Number(s.oneTime.toFixed(2));
+        document.getElementById("monthly-total").textContent = formatMoney(s.monthly);
+        document.getElementById("annual-total").textContent = formatMoney(s.annual);
+        document.getElementById("one-time-total").textContent = formatMoney(s.oneTime);
+        document.getElementById("first-year-total").textContent = formatMoney(s.firstYear);
+        document.getElementById("monthly-note").textContent = s.knownRecurring + " known items";
+        document.getElementById("one-time-note").textContent = s.knownOneTime + " known items";
+        document.getElementById("tbd-count").textContent = String(s.tbd);
+        document.getElementById("largest-category").textContent = s.categories.length ? s.categories[0].name + " · " + formatMoney(s.categories[0].value) : "—";
+        document.getElementById("largest-expense").textContent = s.largestExpense ? s.largestExpense.expense + " · " + formatMoney(s.largestExpense.monthly_value) : "—";
+        renderBars(s);
+        scheduleSave();
+      }
+
+      function renderBars(stats) {
+        var host = document.getElementById("category-bars");
+        host.innerHTML = "";
+        var max = stats.categories.length ? stats.categories[0].value : 1;
+        stats.categories.forEach(function (item) {
+          var row = document.createElement("div");
+          row.className = "bar-line";
+          var label = document.createElement("div");
+          label.className = "bar-label";
+          label.textContent = item.name;
+          var track = document.createElement("div");
+          track.className = "track";
+          var fill = document.createElement("div");
+          fill.className = "fill";
+          fill.style.width = Math.max(1, item.value / max * 100) + "%";
+          track.appendChild(fill);
+          var value = document.createElement("div");
+          value.className = "bar-value";
+          var pct = stats.monthly ? item.value / stats.monthly * 100 : 0;
+          value.textContent = formatMoney(item.value) + " · " + pct.toFixed(1) + "%";
+          row.appendChild(label); row.appendChild(track); row.appendChild(value);
+          host.appendChild(row);
+        });
+        if (!stats.categories.length) host.textContent = "Add a recurring expense to see category statistics.";
+      }
+
+      function input(className, type) {
+        var el = document.createElement("input");
+        el.className = "field" + (className ? " " + className : "");
+        el.type = type || "text";
+        return el;
+      }
+
+      function deleteButton(label) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "delete";
+        btn.setAttribute("aria-label", label);
+        btn.textContent = "Remove";
+        return btn;
+      }
+
+      function deriveMonthly(text) {
+        if (typeof text !== "string") return null;
+        var amountMatch = text.replace(/,/g, "").match(/(?:₹|rs\.?)?\s*([0-9]+(?:\.[0-9]+)?)/i);
+        if (!amountMatch) return null;
+        var amount = Number(amountMatch[1]);
+        var lower = text.toLowerCase();
+        if (/\/\s*day|per\s*day|daily/.test(lower)) return amount * 30;
+        if (/\/\s*week|per\s*week|weekly/.test(lower)) return amount * 4;
+        if (/\/\s*year|per\s*year|annual|yearly/.test(lower)) return amount / 12;
+        var months = lower.match(/\/\s*([0-9]+)\s*months?|every\s*([0-9]+)\s*months?/);
+        if (months) return amount / Number(months[1] || months[2]);
+        if (/\/\s*month|per\s*month|monthly/.test(lower)) return amount;
+        return null;
+      }
+
+      function renderRecurring() {
+        var body = document.getElementById("recurring-body");
+        body.innerHTML = "";
+        data.recurring_expenses.forEach(function (item, index) {
+          var tr = document.createElement("tr");
+          var tdCategory = document.createElement("td");
+          var tdExpense = document.createElement("td");
+          var tdOriginal = document.createElement("td");
+          var tdMonthly = document.createElement("td");
+          var tdDelete = document.createElement("td");
+
+          var category = input();
+          category.value = item.category || "";
+          category.setAttribute("aria-label", "Category for " + (item.expense || "expense"));
+          category.addEventListener("input", function () { item.category = category.value; updateStats(); });
+
+          var expense = input();
+          expense.value = item.expense || "";
+          expense.setAttribute("aria-label", "Expense name");
+          expense.addEventListener("input", function () { item.expense = expense.value; updateStats(); });
+
+          var original = input();
+          original.value = item.original_amount || "";
+          original.setAttribute("aria-label", "Original amount for " + (item.expense || "expense"));
+          original.addEventListener("input", function () { item.original_amount = original.value; scheduleSave(); });
+          original.addEventListener("change", function () {
+            var derived = deriveMonthly(original.value);
+            if (derived !== null) {
+              item.monthly_value = Number(derived.toFixed(2));
+              monthly.value = item.monthly_value;
+              updateStats();
+              showToast("Monthly value recalculated");
+            }
+          });
+
+          var wrap = document.createElement("div");
+          wrap.className = "amount-wrap";
+          var monthly = input("money", "number");
+          monthly.step = "0.01";
+          monthly.min = "0";
+          monthly.placeholder = "TBD";
+          monthly.value = typeof item.monthly_value === "number" ? item.monthly_value : "";
+          monthly.setAttribute("aria-label", "Monthly value for " + (item.expense || "expense"));
+          monthly.addEventListener("input", function () {
+            item.monthly_value = monthly.value === "" ? "TBD" : Number(monthly.value);
+            updateStats();
+          });
+          wrap.appendChild(monthly);
+
+          var remove = deleteButton("Remove " + (item.expense || "expense"));
+          remove.addEventListener("click", function () {
+            data.recurring_expenses.splice(index, 1);
+            renderAll();
+            showToast("Recurring expense removed");
+          });
+
+          tdCategory.appendChild(category); tdExpense.appendChild(expense); tdOriginal.appendChild(original);
+          tdMonthly.appendChild(wrap); tdDelete.appendChild(remove);
+          tr.appendChild(tdCategory); tr.appendChild(tdExpense); tr.appendChild(tdOriginal); tr.appendChild(tdMonthly); tr.appendChild(tdDelete);
+          body.appendChild(tr);
+        });
+        document.getElementById("recurring-count").textContent = data.recurring_expenses.length + " recurring expenses";
+      }
+
+      function renderOneTime() {
+        var body = document.getElementById("one-time-body");
+        body.innerHTML = "";
+        data.one_time_expenses.forEach(function (item, index) {
+          var tr = document.createElement("tr");
+          var tdExpense = document.createElement("td");
+          var tdAmount = document.createElement("td");
+          var tdDelete = document.createElement("td");
+
+          var expense = input();
+          expense.value = item.expense || "";
+          expense.setAttribute("aria-label", "One-time expense name");
+          expense.addEventListener("input", function () { item.expense = expense.value; scheduleSave(); });
+
+          var wrap = document.createElement("div");
+          wrap.className = "amount-wrap";
+          var amount = input("money", "number");
+          amount.step = "0.01";
+          amount.min = "0";
+          amount.placeholder = "TBD";
+          amount.value = typeof item.amount === "number" ? item.amount : "";
+          amount.setAttribute("aria-label", "Amount for " + (item.expense || "expense"));
+          amount.addEventListener("input", function () {
+            item.amount = amount.value === "" ? "TBD" : Number(amount.value);
+            updateStats();
+          });
+          wrap.appendChild(amount);
+
+          var remove = deleteButton("Remove " + (item.expense || "expense"));
+          remove.addEventListener("click", function () {
+            data.one_time_expenses.splice(index, 1);
+            renderAll();
+            showToast("One-time expense removed");
+          });
+
+          tdExpense.appendChild(expense); tdAmount.appendChild(wrap); tdDelete.appendChild(remove);
+          tr.appendChild(tdExpense); tr.appendChild(tdAmount); tr.appendChild(tdDelete);
+          body.appendChild(tr);
+        });
+        document.getElementById("one-time-count").textContent = data.one_time_expenses.length + " one-time expenses";
+      }
+
+      function renderRules() {
+        var host = document.getElementById("rules-grid");
+        host.innerHTML = "";
+        Object.keys(data.conversion_rules).forEach(function (key) {
+          var row = document.createElement("label");
+          row.className = "rule";
+          var name = document.createElement("span");
+          name.textContent = key.replace(/_/g, " ");
+          var value = input();
+          value.value = data.conversion_rules[key];
+          value.setAttribute("aria-label", "Rule for " + name.textContent);
+          value.addEventListener("input", function () { data.conversion_rules[key] = value.value; scheduleSave(); });
+          row.appendChild(name); row.appendChild(value); host.appendChild(row);
+        });
+
+        var compHost = document.getElementById("compensations");
+        compHost.innerHTML = "";
+        data.cost_minimization_compensations.forEach(function (comp) {
+          var card = document.createElement("div");
+          card.className = "comp-card";
+          var title = input();
+          title.value = comp.compensation || "";
+          title.setAttribute("aria-label", "Compensation title");
+          title.addEventListener("input", function () { comp.compensation = title.value; scheduleSave(); });
+          card.appendChild(title);
+          var list = document.createElement("div");
+          list.className = "pointer-list";
+          (comp.pointers || []).forEach(function (pointer, pointerIndex) {
+            var row = document.createElement("div");
+            row.className = "pointer-row";
+            var text = input();
+            text.value = pointer;
+            text.setAttribute("aria-label", "Compensation note");
+            text.addEventListener("input", function () { comp.pointers[pointerIndex] = text.value; scheduleSave(); });
+            var remove = deleteButton("Remove note");
+            remove.addEventListener("click", function () { comp.pointers.splice(pointerIndex, 1); renderRules(); scheduleSave(); });
+            row.appendChild(text); row.appendChild(remove); list.appendChild(row);
+          });
+          card.appendChild(list);
+          compHost.appendChild(card);
+        });
+      }
+
+      function renderAll() {
+        renderRecurring();
+        renderOneTime();
+        renderRules();
+        updateStats();
+      }
+
+      function addRecurring() {
+        data.recurring_expenses.push({ category: "New category", expense: "New expense", original_amount: "TBD", monthly_value: "TBD" });
+        renderAll();
+        showToast("Recurring expense added");
+      }
+
+      function addOneTime() {
+        data.one_time_expenses.push({ expense: "New expense", amount: "TBD" });
+        renderAll();
+        showToast("One-time expense added");
+      }
+
+      function exportData() {
+        var out = deepCopy(data);
+        var s = calculate();
+        out.monthly_known_total = Number(s.monthly.toFixed(2));
+        out.one_time_known_total = Number(s.oneTime.toFixed(2));
+        out.one_time_expenses.forEach(function (item) {
+          if (typeof item.amount === "number") item.amount = "₹" + new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(item.amount);
+        });
+        downloadJson(JSON.stringify(out, null, 2), "shared_home_budget_updated.json");
+        showToast("Updated JSON downloaded");
+      }
+
+      function downloadJson(contents, filename) {
+        var blob = new Blob([contents], { type: "application/json" });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      }
+
+      function downloadSample() {
+        var sample = document.getElementById("sample-budget-json").textContent.trim();
+        downloadJson(sample + "\n", "home-budget-sample.json");
+        showToast("Sample JSON downloaded");
+      }
+
+      function importData(file) {
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          try {
+            var imported = JSON.parse(String(reader.result || ""));
+            if (!imported || typeof imported !== "object" || Array.isArray(imported)) {
+              throw new Error("The JSON root must be an object.");
+            }
+            if (!Array.isArray(imported.recurring_expenses) || !Array.isArray(imported.one_time_expenses)) {
+              throw new Error("The file must contain recurring_expenses and one_time_expenses arrays.");
+            }
+            data = normalize(imported);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+            renderAll();
+            document.getElementById("save-status").textContent = "Imported JSON saved in this browser";
+            showToast("JSON imported successfully");
+          } catch (error) {
+            window.alert("Could not import this JSON file. " + error.message);
+          } finally {
+            document.getElementById("import-file").value = "";
+          }
+        };
+        reader.onerror = function () {
+          window.alert("Could not read the selected JSON file.");
+          document.getElementById("import-file").value = "";
+        };
+        reader.readAsText(file);
+      }
+
+      document.querySelectorAll(".tab").forEach(function (tab) {
+        tab.addEventListener("click", function () {
+          document.querySelectorAll(".tab").forEach(function (x) { x.classList.remove("active"); });
+          document.querySelectorAll(".tab-panel").forEach(function (x) { x.classList.add("hidden"); });
+          tab.classList.add("active");
+          document.getElementById(tab.getAttribute("data-tab") + "-panel").classList.remove("hidden");
+        });
+      });
+      document.getElementById("add-recurring").addEventListener("click", addRecurring);
+      document.getElementById("add-recurring-bottom").addEventListener("click", addRecurring);
+      document.getElementById("add-one-time").addEventListener("click", addOneTime);
+      document.getElementById("add-one-time-bottom").addEventListener("click", addOneTime);
+      document.getElementById("import-btn").addEventListener("click", function () {
+        document.getElementById("import-file").click();
+      });
+      document.getElementById("import-file").addEventListener("change", function (event) {
+        importData(event.target.files && event.target.files[0]);
+      });
+      document.getElementById("download-sample-btn").addEventListener("click", downloadSample);
+      document.getElementById("export-btn").addEventListener("click", exportData);
+      document.getElementById("print-btn").addEventListener("click", function () { window.print(); });
+      document.getElementById("reset-btn").addEventListener("click", function () {
+        if (!window.confirm("Reset every edit and restore the original budget?")) return;
+        data = normalize(ORIGINAL);
+        localStorage.removeItem(STORAGE_KEY);
+        renderAll();
+        showToast("Original budget restored");
+      });
+
+      renderAll();
+    }());
+  </script>
+</body>
+</html>

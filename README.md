@@ -7,6 +7,7 @@ index.html                         Landing page / app launcher
 apps/
   Tapes.html                       Voice recording app
   productivity-tracker.html        Hourly productivity tracker
+  budgeter.html                    Household budget planner
   hourly-launcher.py               Optional local CSV-folder launcher
   Launch Hourly.command            macOS launcher (requires Python 3)
 ```
@@ -62,10 +63,17 @@ avoid overwriting external edits. End challenge & start new preserves the old CS
 Checks: `node --test tests/productivity.test.cjs`, `python3 tests/launcher_test.py`,
 and the Playwright scripts `tests/browser-check.cjs` and `tests/helper-browser.cjs`.
 
+## Budgeter
+
+Budgeter plans recurring and one-time household expenses. It stores edits in the
+current browser and imports/exports JSON for backups or transfer between devices.
+The published app starts with its included sample budget. The preset budget from
+the supplied local source is not included in the public copy.
+
 ## Browser support
 
 Microphone and folder access require HTTPS or localhost and browser permission. Folder access needs a Chromium browser with File System Access support, such as Chrome or Edge. Tapes loads its fonts from Google Fonts.
 
 ## Publishing
 
-GitHub Pages serves the repository root from `main`. The site root opens the launcher, which links to both apps.
+GitHub Pages serves the repository root from `main`. The site root opens the launcher, which links to all apps.
